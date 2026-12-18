@@ -3,7 +3,7 @@
  * Copyright © 2026 Serge Benoliel. All rights reserved.
  * Proprietary software. Copying, modification, redistribution or exploitation without prior written authorization is prohibited.
  */
-const CACHE='quadlud-v3.2.0-release-r1-v1';
+const CACHE='quadlud-v3.3-b-ios-platform-r1-v1';
 const ASSETS=['./',
 './index.html',
 './styles-core.css?v=3.1.9-g-certification-r1',
@@ -38,6 +38,7 @@ const ASSETS=['./',
 './sudoku-logic.js?v=3.1.8',
 './sudoku-difficulty.js?v=3.1.8',
 './platform-web.js?v=3.1.8',
+'./platform-capacitor.js?v=3.3-b-ios-platform-r1',
 './web-storage.js?v=3.1.8',
 './data-serialization.js?v=3.2-c-ux3-r1',
 './persistence-services.js?v=3.1.8',

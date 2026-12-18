@@ -1,0 +1,167 @@
+name: QUADLUD v3.3-B iOS platform adapters
+
+on:
+  push:
+    branches: ['candidate/v3.3-b-ios-platform-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quadlud-v330-b-ios-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Public runtime guard
+        run: python3 qa-public/tests/public_runtime_guard.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install Chromium QA
+        run: |
+          set -euo pipefail
+          python -m pip install 'playwright==1.57.0'
+          python -m playwright install --with-deps chromium
+          CHROMIUM_PATH="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: print(p.chromium.executable_path)
+          PY
+          )"
+          sudo ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
+      - name: Materialize exact runtime layout
+        run: |
+          set -euo pipefail
+          Q="$RUNNER_TEMP/q"
+          rm -rf "$Q"; mkdir -p "$Q/GitHub" "$Q/tests"
+          rsync -a ./ "$Q/GitHub/" --exclude='.git/' --exclude='.github/' --exclude='.gitignore' --exclude='qa-public/' --exclude='qa-release/'
+          cp -a qa-public/tests/. "$Q/tests/"
+          test -f "$Q/GitHub/platform-capacitor.js"
+      - name: Fresh 3.3-B platform contract
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/q"
+          node tests/v330-b-platform-capacitor-contract.test.js
+      - name: Impacted Web browser regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/q"
+          export PYTHONPATH="$PWD/tests"
+          python tests/v319-g-accessibility-performance-browser.test.py
+          python tests/v318-u14-ui-coherence-browser.test.py
+          python tests/v320-d-local-unavailable-browser.test.py
+      - name: Five-game Web smoke
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/q"
+          python -m http.server 8765 --directory GitHub >"$RUNNER_TEMP/v330-b-http.log" 2>&1 &
+          pid=$!; trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep .25; done
+          PYTHONPATH="$PWD/tests" QUADLUD_R8_BASE_URL=http://127.0.0.1:8765/ python tests/v319-shared-games-smoke-browser.test.py
+          kill "$pid"; wait "$pid" 2>/dev/null || true; trap - EXIT
+          echo "V33B_WEB_FALLBACK_PASS"
+
+  ios-native:
+    needs: web-regression
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Public runtime guard
+        run: python3 qa-public/tests/public_runtime_guard.py
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Select Xcode 26.6
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcodebuild -version
+          echo "XCODE27_IMAGE_EXCLUDED=github-runner-images-15553"
+      - name: Stage exact 3.3-B runtime
+        run: |
+          set -euo pipefail
+          SHELL_ROOT="qa-public/ios-shell"
+          rm -rf "$SHELL_ROOT/www" "$SHELL_ROOT/ios" "$SHELL_ROOT/node_modules"
+          mkdir -p "$SHELL_ROOT/www"
+          while IFS= read -r -d '' src; do
+            name="$(basename "$src")"
+            [ "$name" = ".gitignore" ] && continue
+            cp "$src" "$SHELL_ROOT/www/$name"
+          done < <(find . -maxdepth 1 -type f -print0)
+          count="$(find "$SHELL_ROOT/www" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          test "$count" = "153"
+          while IFS= read -r src; do
+            name="$(basename "$src")"
+            test "$(git hash-object "$src")" = "$(git hash-object "$SHELL_ROOT/www/$name")"
+          done < <(find . -maxdepth 1 -type f ! -name '.gitignore' | sort)
+          echo "STAGED_RUNTIME_FILES=$count"
+          echo "STAGED_BYTE_IDENTITY=PASS"
+      - name: Install pinned Capacitor + native plugins
+        working-directory: qa-public/ios-shell
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm ls @capacitor/core @capacitor/ios @capacitor/app @capacitor/share @capacitor/clipboard @capacitor/haptics
+      - name: Generate sync and prove native plugin integration
+        working-directory: qa-public/ios-shell
+        run: |
+          set -euo pipefail
+          npx cap add ios
+          npx cap sync ios | tee "${{ runner.temp }}/quadlud-cap-sync.log"
+          test -f ios/App/App/public/platform-capacitor.js
+          for plugin in app share clipboard haptics; do
+            grep -R -q "@capacitor/$plugin" ios/App || { echo "missing native plugin integration: $plugin"; exit 1; }
+          done
+          echo "V33B_NATIVE_PLUGINS_SYNC=PASS"
+      - name: Build unsigned simulator app
+        working-directory: qa-public/ios-shell
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/quadlud-v33b-derived
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO build | tee "${{ runner.temp }}/quadlud-v33b-xcodebuild.log"
+          APP="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP"
+          while IFS= read -r src; do
+            name="$(basename "$src")"
+            test -f "$APP/public/$name"
+            cmp "$src" "$APP/public/$name"
+          done < <(find www -maxdepth 1 -type f | sort)
+          echo "IOS_EMBEDDED_RUNTIME_IDENTITY=PASS"
+          echo "IOS_APP_PATH=$APP" >> "$GITHUB_ENV"
+      - name: Launch on iOS 26.5 simulator
+        working-directory: qa-public/ios-shell
+        run: |
+          set -euo pipefail
+          xcrun simctl shutdown all 2>/dev/null || true
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for runtime,xs in d.items() if "iOS-26-5" in runtime for x in xs if x.get("isAvailable") and x.get("name","").startswith("iPhone")))')"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$IOS_APP_PATH"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$IOS_APP_PATH/Info.plist")"
+          launch_output="$(xcrun simctl launch "$UDID" "$BUNDLE_ID")"
+          echo "$launch_output"; echo "$launch_output" | grep -q "$BUNDLE_ID"
+          sleep 5
+          xcrun simctl io "$UDID" screenshot "${{ runner.temp }}/quadlud-v33b.png"
+          echo "IOS_SIMULATOR_LAUNCH=PASS"
+          echo "IOS_PLATFORM_ADAPTERS_PASS"
+      - name: Upload 3.3-B evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v330-b-ios-platform-evidence
+          path: |
+            ${{ runner.temp }}/quadlud-cap-sync.log
+            ${{ runner.temp }}/quadlud-v33b-xcodebuild.log
+            ${{ runner.temp }}/quadlud-v33b.png
+          if-no-files-found: warn
+          retention-days: 7
