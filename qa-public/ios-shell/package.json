@@ -1,0 +1,15 @@
+{
+  "name": "quadlud-ios-shell-qa",
+  "version": "3.3.0-alpha.1",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.7.1",
+    "@capacitor/ios": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  }
+}

@@ -1,0 +1,136 @@
+name: QUADLUD v3.3-A iOS shell prototype
+
+on:
+  push:
+    branches: ['candidate/v3.3-a-ios-shell-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quadlud-v330-a-ios-shell-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-shell:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact public runtime + QA harness
+        uses: actions/checkout@v4
+
+      - name: Prove certified runtime boundary
+        run: |
+          set -euo pipefail
+          python3 qa-public/tests/public_runtime_guard.py
+          echo "EXPECTED_RUNTIME_TREE=19d8091d42710168e887f252791d4fc43e181b35"
+          echo "REUSED_FIVE_GAME_EVIDENCE_RUN=34752711878"
+
+      - name: Select Node 22 and report Apple toolchain
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Report Xcode and simulator environment
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          xcodebuild -version
+          xcrun simctl list runtimes
+          sw_vers
+
+      - name: Stage exact certified web assets
+        run: |
+          set -euo pipefail
+          SHELL_ROOT="qa-public/ios-shell"
+          rm -rf "$SHELL_ROOT/www" "$SHELL_ROOT/ios" "$SHELL_ROOT/node_modules"
+          mkdir -p "$SHELL_ROOT/www"
+          while IFS= read -r -d '' src; do
+            name="$(basename "$src")"
+            [ "$name" = ".gitignore" ] && continue
+            cp "$src" "$SHELL_ROOT/www/$name"
+          done < <(find . -maxdepth 1 -type f -print0)
+          count="$(find "$SHELL_ROOT/www" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          test "$count" = "152"
+          while IFS= read -r src; do
+            name="$(basename "$src")"
+            test "$(git hash-object "$src")" = "$(git hash-object "$SHELL_ROOT/www/$name")"
+          done < <(find . -maxdepth 1 -type f ! -name '.gitignore' | sort)
+          test -f "$SHELL_ROOT/www/index.html"
+          echo "STAGED_RUNTIME_FILES=$count"
+          echo "STAGED_BYTE_IDENTITY=PASS"
+
+      - name: Install pinned Capacitor 8.7.1
+        working-directory: qa-public/ios-shell
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npx cap --version
+          npm ls @capacitor/core @capacitor/ios @capacitor/cli
+
+      - name: Generate and sync iOS SPM project
+        working-directory: qa-public/ios-shell
+        run: |
+          set -euo pipefail
+          npx cap add ios
+          npx cap sync ios
+          test -d ios/App/App.xcodeproj
+          test -f ios/App/App/public/index.html
+          cmp www/index.html ios/App/App/public/index.html
+          echo "CAPACITOR_IOS_GENERATION=PASS"
+
+      - name: Build unsigned simulator app
+        working-directory: qa-public/ios-shell
+        env:
+          DERIVED_DATA: ${{ runner.temp }}/quadlud-derived-data
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee "${{ runner.temp }}/quadlud-xcodebuild.log"
+          APP="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP"
+          test -f "$APP/public/index.html"
+          while IFS= read -r src; do
+            name="$(basename "$src")"
+            test -f "$APP/public/$name"
+            cmp "$src" "$APP/public/$name"
+          done < <(find www -maxdepth 1 -type f | sort)
+          echo "IOS_EMBEDDED_RUNTIME_IDENTITY=PASS"
+          echo "IOS_APP_PATH=$APP" >> "$GITHUB_ENV"
+
+      - name: Install and launch on iOS simulator
+        working-directory: qa-public/ios-shell
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for xs in d.values() for x in xs if x.get("isAvailable") and x.get("name","").startswith("iPhone")))')"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$IOS_APP_PATH"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$IOS_APP_PATH/Info.plist")"
+          launch_output="$(xcrun simctl launch "$UDID" "$BUNDLE_ID")"
+          echo "$launch_output"
+          echo "$launch_output" | grep -q "$BUNDLE_ID"
+          sleep 5
+          xcrun simctl io "$UDID" screenshot "${{ runner.temp }}/quadlud-ios-shell.png"
+          echo "IOS_SIMULATOR_LAUNCH=PASS"
+          echo "IOS_SHELL_PROTOTYPE_PASS"
+
+      - name: Upload prototype evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v330-a-ios-shell-evidence
+          path: |
+            ${{ runner.temp }}/quadlud-xcodebuild.log
+            ${{ runner.temp }}/quadlud-ios-shell.png
+          if-no-files-found: warn
+          retention-days: 7
