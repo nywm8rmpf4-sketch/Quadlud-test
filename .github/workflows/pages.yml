@@ -4,22 +4,22 @@ on:
   push:
     branches: [main, candidate/tango-diversity-pilot-v1]
   workflow_dispatch:
+    inputs:
+      deploy_sha:
+        description: 'Approved Quadlud-test main SHA (empty = QA only)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-  issues: write
 
 concurrency:
   group: quadlud-test-preprod
   cancel-in-progress: true
 
 jobs:
-  qa-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  qa:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -73,7 +73,7 @@ jobs:
       - name: Check runtime JavaScript syntax
         run: |
           set -euo pipefail
-          find "$RUNNER_TEMP/quadlud-public-qa/GitHub" -maxdepth 1 -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+          find "$RUNNER_TEMP/quadlud-public-qa/GitHub" -maxdepth 1 -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
 
       - name: Run current release QA gate
         run: |
@@ -84,7 +84,7 @@ jobs:
           # Current-release gate only. Historical/exported suites remain in the
           # repository for targeted regression work but do not automatically
           # block a newer release because of stale release-identity assertions.
-          node tests/v320-d-architecture-gate.test.js
+          node tests/v321-bind1-architecture.test.js
           node tests/data-serialization.test.js
           node tests/sound-audio-service.test.js
           node tests/precompute-16-contract.test.js
@@ -116,44 +116,16 @@ jobs:
           wait "$qa_http_pid" 2>/dev/null || true
           trap - EXIT
 
-      - name: Build Pages payload from runtime only
-        run: |
-          set -euo pipefail
-          PAYLOAD="$RUNNER_TEMP/quadlud-pages"
-          rm -rf "$PAYLOAD"
-          mkdir -p "$PAYLOAD"
-          rsync -a ./ "$PAYLOAD/" \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='.gitignore' \
-            --exclude='qa-public/' \
-            --exclude='qa-release/' \
-            --exclude='LICENSE'
-          test -f "$PAYLOAD/index.html"
-          test ! -e "$PAYLOAD/qa-public"
-          test ! -e "$PAYLOAD/qa-release"
-          test ! -e "$PAYLOAD/.github"
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - name: Upload runtime-only static site
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: ${{ runner.temp }}/quadlud-pages
-
-      - name: Deploy pre-production
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-      - name: Verify deployed candidate and launch smoke
+      - name: Smoke local runtime before approval
         env:
-          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          PAGE_URL: http://127.0.0.1:8766/Quadlud-test/
         run: |
           set -euo pipefail
-          test -n "$PAGE_URL"
+          mkdir -p "$RUNNER_TEMP/smoke"
+          ln -s "$RUNNER_TEMP/quadlud-public-qa/GitHub" "$RUNNER_TEMP/smoke/Quadlud-test"
+          python -m http.server 8766 --bind 127.0.0.1 --directory "$RUNNER_TEMP/smoke" &
+          smoke_pid=$!
+          trap 'kill "$smoke_pid" 2>/dev/null || true' EXIT
           python - <<'PY'
           import json, os, time, urllib.request
           from playwright.sync_api import sync_playwright
@@ -162,6 +134,7 @@ jobs:
           if not base.endswith('/'):
               base += '/'
           expected = json.load(open('build-info.json', encoding='utf-8'))
+          assert (expected['version'], expected['channel'], expected['candidate']) == ('3.2.1','Quadlud-test','BIND1')
           last_error = None
           for _ in range(20):
               try:
@@ -169,6 +142,7 @@ jobs:
                   with urllib.request.urlopen(req, timeout=15) as r:
                       remote = json.loads(r.read().decode('utf-8'))
                       last_modified = r.headers.get('Last-Modified')
+                  assert remote == expected, remote
                   assert remote.get('version') == expected.get('version'), (remote, expected)
                   assert remote.get('candidate') == expected.get('candidate'), (remote, expected)
                   assert remote.get('channel') == 'Quadlud-test', remote
@@ -195,35 +169,142 @@ jobs:
               assert expected['version'] in identity, identity
               assert expected['candidate'] in identity, identity
               assert 'candidate' in identity, identity
+              assert identity == '3.2.1 · BIND1 · candidate', identity
+              assert page.locator('#testBuildId').is_visible()
+              assert page.locator('#homeBtn').count() == 1
+              assert not errors, errors
+              print('LOCAL_SMOKE_PASS', base, identity, 'last-modified=', last_modified)
+              browser.close()
+          PY
+
+  deploy:
+    needs: qa
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'nywm8rmpf4-sketch/Quadlud-test' && github.ref == 'refs/heads/main' && inputs.deploy_sha == github.sha
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify explicit SHA
+        env:
+          APPROVED: ${{ inputs.deploy_sha }}
+        run: test "$(git rev-parse HEAD)" = "$APPROVED"
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install browser QA environment
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install 'playwright==1.57.0'
+          python -m playwright install --with-deps chromium
+          CHROMIUM_PATH="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              print(p.chromium.executable_path)
+          PY
+          )"
+          test -x "$CHROMIUM_PATH"
+          sudo ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
+          /usr/bin/chromium --version
+
+      - name: Build Pages payload from runtime only
+        run: |
+          set -euo pipefail
+          PAYLOAD="$RUNNER_TEMP/quadlud-pages"
+          rm -rf "$PAYLOAD"
+          mkdir -p "$PAYLOAD"
+          rsync -a ./ "$PAYLOAD/" \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.gitignore' \
+            --exclude='qa-public/' \
+            --exclude='qa-release/'
+          test -f "$PAYLOAD/index.html"
+          test ! -e "$PAYLOAD/qa-public"
+          test ! -e "$PAYLOAD/qa-release"
+          test ! -e "$PAYLOAD/.github"
+
+      - name: Check exact Pages bytes
+        run: python3 qa-public/tests/public_runtime_guard.py "$RUNNER_TEMP/quadlud-pages"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload runtime-only static site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          retention-days: 1
+          path: ${{ runner.temp }}/quadlud-pages
+
+      - name: Deploy pre-production
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify deployed candidate and launch smoke
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          test -n "$PAGE_URL"
+          python - <<'PY'
+          import json, os, time, urllib.request
+          from playwright.sync_api import sync_playwright
+
+          base = os.environ['PAGE_URL']
+          if not base.endswith('/'):
+              base += '/'
+          expected = json.load(open('build-info.json', encoding='utf-8'))
+          assert (expected['version'], expected['channel'], expected['candidate']) == ('3.2.1','Quadlud-test','BIND1')
+          last_error = None
+          for _ in range(20):
+              try:
+                  req = urllib.request.Request(base + 'build-info.json', headers={'Cache-Control':'no-cache'})
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      remote = json.loads(r.read().decode('utf-8'))
+                      last_modified = r.headers.get('Last-Modified')
+                  assert remote == expected, remote
+                  assert remote.get('version') == expected.get('version'), (remote, expected)
+                  assert remote.get('candidate') == expected.get('candidate'), (remote, expected)
+                  assert remote.get('channel') == 'Quadlud-test', remote
+                  break
+              except Exception as exc:
+                  last_error = exc
+                  time.sleep(3)
+          else:
+              raise AssertionError(f'deployed build-info not ready: {last_error}')
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page(viewport={'width':390,'height':844})
+              errors=[]
+              page.on('pageerror', lambda e: errors.append(str(e)))
+              response = page.goto(base, wait_until='networkidle', timeout=60000)
+              assert response and response.ok, response.status if response else None
+              page.wait_for_function(
+                  "expected => { const el=document.querySelector('#testBuildId'); return !!el && el.textContent.includes(expected); }",
+                  arg=expected['candidate'],
+                  timeout=20000,
+              )
+              identity = page.locator('#testBuildId').inner_text()
+              assert expected['version'] in identity, identity
+              assert expected['candidate'] in identity, identity
+              assert 'candidate' in identity, identity
+              assert identity == '3.2.1 · BIND1 · candidate', identity
+              assert page.locator('#testBuildId').is_visible()
               assert page.locator('#homeBtn').count() == 1
               assert not errors, errors
               print('DEPLOYED_SMOKE_PASS', base, identity, 'last-modified=', last_modified)
               browser.close()
           PY
-
-      - name: Publish QA handoff marker
-        if: always()
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const status = '${{ job.status }}';
-            const marker = status === 'success' ? 'QA_PUBLIC_PASS' : 'QA_PUBLIC_RESUME_REQUIRED';
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const body = [
-              `<!-- QUADLUD_QA_HANDOFF -->`,
-              `**${marker}**`,
-              `- public_sha: \`${context.sha}\``,
-              `- run_id: \`${context.runId}\``,
-              `- run_attempt: \`${context.runAttempt}\``,
-              `- status: **${status}**`,
-              `- run: ${runUrl}`,
-              status === 'success'
-                ? '- next: pre-production deployed and launch-smoked; continue with required human/remaining release gates.'
-                : '- next: inspect this public QA run, correct only the proven failure, and rerun the current-release gate.'
-            ].join('\n');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: 2,
-              body
-            });

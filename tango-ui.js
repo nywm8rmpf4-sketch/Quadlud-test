@@ -91,8 +91,8 @@
       return true
     }
 
-    function cycleCell(r,c){
-      const current=getCurrent(),prev=current.state[r][c],next=(prev+2)%3-1;
+    function cycleCell(r,c,direct=false){
+      const current=getCurrent(),prev=current.state[r][c],next=direct?1:(prev+2)%3-1;
       current.tangoPendingCell=null;current.tangoDerivedRelations=[];
       if(prev===1&&next===-1)markBacktrack();
       current.state[r][c]=next;
@@ -130,13 +130,49 @@
       const coordinateBoard=GridCoordinates.markup(6,6,{className:'board-wrap grid-coordinate-wrap tango-coordinate-wrap',columnClass:'tango-column-coordinates',rowClass:'tango-row-coordinates',boardHtml});
       shell(gameLabel('tango'),`6×6 · ${tr('generated')}`,session.diff,coordinateBoard,gameRules('tango'));
       const board=query('#tboard');
+      // Only the mounted toolbar owns the one-shot selection. Never serialize it.
+      const sun=document.createElement('button');
+      sun.style.order='8';sun.id='directSunBtn';sun.type='button';sun.className='btn';
+      sun.disabled=!!(isPaused()||session.completed);
+      sun.title=tr('placeSun');sun.setAttribute('aria-label',tr('placeSun'));
+      sun.setAttribute('aria-controls','tboard');
+      const armed=()=>sun.getAttribute('aria-pressed')==='true';
+      function select(on){
+        sun.setAttribute('aria-pressed',String(on));
+        sun.classList.toggle('primary',on);
+        sun.textContent=(on?'✓ ':'☀ ')+tr('sunButton');
+      }
+      sun.addEventListener('cancel',()=>select(false));
+      select(false);
+      const toolbar=query('.toolbar');
+      toolbar.appendChild(sun);
+      toolbar.addEventListener('click',e=>{if(e.target!==sun&&armed())select(false)},true);
+      sun.onclick=e=>{
+        if(isPaused()||session!==getCurrent()||session.completed)return;
+        select(!armed());
+        if(armed()&&e.detail===0)board.querySelector('[tabindex="0"]')?.focus();
+      };
+      sun.addEventListener('keydown',e=>{if(e.key==='Escape')select(false)});
+      function activate(r,c){
+        const cycle=touchSave(()=>cycleCell(r,c)),place=touchSave(()=>cycleCell(r,c,true));
+        return ()=>{
+          if(session!==getCurrent()||!board.isConnected||isPaused())return;
+          if(!armed())return cycle();
+          if(session.completed||session.state[r][c]!==-1)return;
+          select(false);
+          place();
+        }
+      }
       for(let r=0;r<6;r++)for(let c=0;c<6;c++){
         const cell=document.createElement('div');
         cell.className='cell'+(session.givens.has(r*6+c)?' fixed':'');cell.dataset.r=r;cell.dataset.c=c;
-        if(!session.givens.has(r*6+c))cell.onclick=touchSave(()=>cycleCell(r,c));
+        if(!session.givens.has(r*6+c))cell.onclick=activate(r,c);
         board.appendChild(cell)
       }
-      a11ySetupGrid(board,6,6,{activate:cell=>{if(!cell.classList.contains('fixed'))cell.click()}});
+      a11ySetupGrid(board,6,6,{onKey:e=>{
+        if(e.key!=='Escape'||!armed())return false;
+        select(false);sun.focus();return true
+      },activate:cell=>{if(!cell.classList.contains('fixed'))cell.click()}});
       draw();
       {const check=query('#checkBtn');if(check)check.onclick=checkVictory;}query('#hintBtn').onclick=hint;query('#solutionBtn').onclick=revealSolution;
       return board
