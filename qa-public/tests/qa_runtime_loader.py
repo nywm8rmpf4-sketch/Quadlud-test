@@ -154,3 +154,23 @@ def runtime_sources(web_root: Path, *, include=(), exclude=(), extras=()) -> lis
         (web_root / name).read_text(encoding="utf-8")
         for name in runtime_source_order(web_root, include=include, exclude=exclude, extras=extras)
     ]
+
+
+def install_runtime(page, web_root: Path, sources):
+    """Give currentScript consumers their real index URL in inline fixtures."""
+    from urllib.parse import urljoin
+    parser = _ScriptParser()
+    parser.feed((web_root / "index.html").read_text(encoding="utf-8"))
+    for src, source in zip(parser.sources, sources, strict=True):
+        if "document.currentScript" not in source:
+            page.add_script_tag(content=source)
+            continue
+        url = urljoin("https://quadlud.invalid/", src)
+        # The portability oracle rejects even intercepted HTTP requests.
+        # Supply the script's URL on its own element without fetching it.
+        page.evaluate("""([url, text]) => {
+            const script = document.createElement('script');
+            Object.defineProperty(script, 'src', {value:url});
+            script.textContent = text;
+            document.head.appendChild(script);
+        }""", [url, source])

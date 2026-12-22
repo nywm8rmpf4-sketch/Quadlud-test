@@ -1,7 +1,7 @@
 from pathlib import Path
 import json,re
 from playwright.sync_api import sync_playwright
-from qa_runtime_loader import runtime_sources,runtime_styles
+from qa_runtime_loader import install_runtime, runtime_sources,runtime_styles
 ROOT=Path(__file__).resolve().parents[1]/'GitHub'
 HTML=(ROOT/'index.html').read_text(encoding='utf-8')
 for pattern in [r'<link rel="stylesheet"[^>]+>',r'<link rel="manifest"[^>]+>',r'<link rel="apple-touch-icon"[^>]+>',r'<script src="[^"]+"></script>']:HTML=re.sub(pattern,'',HTML)
@@ -10,7 +10,7 @@ CSS=runtime_styles(ROOT);SCRIPTS=runtime_sources(ROOT)
 def load(page):
     page.set_content(HTML,wait_until='domcontentloaded');page.add_style_tag(content=CSS)
     page.evaluate("""()=>{const fail=()=>{throw new Error('storage unavailable')};const s={getItem:fail,setItem:fail,removeItem:fail,clear:fail,key:fail,get length(){throw new Error('storage unavailable')}};Object.defineProperty(window,'localStorage',{configurable:true,value:s})}""")
-    for src in SCRIPTS:page.add_script_tag(content=src)
+    install_runtime(page, ROOT, SCRIPTS)
     page.wait_for_selector('.cards')
 
 def ux1(page):

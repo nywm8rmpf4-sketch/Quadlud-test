@@ -1,5 +1,5 @@
 from pathlib import Path
-from qa_runtime_loader import runtime_sources, runtime_styles
+from qa_runtime_loader import install_runtime, runtime_sources, runtime_styles
 import re
 from playwright.sync_api import sync_playwright
 
@@ -20,7 +20,7 @@ def load(page):
         key:i=>[...data.keys()][i]??null,get length(){return data.size}
       }});})();
     """)
-    for src in scripts: page.add_script_tag(content=src)
+    install_runtime(page, ROOT, scripts)
     page.evaluate("""()=>{
       window.__f1Raf=window.requestAnimationFrame;window.__f1Timeout=window.setTimeout;
       window.requestAnimationFrame=fn=>{fn();return 1};window.cancelAnimationFrame=()=>{};

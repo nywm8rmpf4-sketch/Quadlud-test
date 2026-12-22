@@ -1,7 +1,7 @@
 from pathlib import Path
 import json, re, subprocess
 from playwright.sync_api import sync_playwright
-from qa_runtime_loader import runtime_sources, runtime_styles
+from qa_runtime_loader import install_runtime, runtime_sources, runtime_styles
 
 ROOT=Path(__file__).resolve().parents[1]/'GitHub'
 TOKEN='3.1.8-u14r1-coach-stability'
@@ -34,11 +34,11 @@ def load(page):
     page.set_content(html,wait_until='domcontentloaded')
     page.add_style_tag(content=css)
     page.evaluate("""()=>{const data=new Map();const storage={getItem:k=>data.has(String(k))?data.get(String(k)):null,setItem:(k,v)=>data.set(String(k),String(v)),removeItem:k=>data.delete(String(k)),clear:()=>data.clear(),key:i=>[...data.keys()][i]??null,get length(){return data.size}};Object.defineProperty(window,'localStorage',{value:storage,configurable:true});}""")
-    for src in scripts: page.add_script_tag(content=src)
+    install_runtime(page, ROOT, scripts)
     page.wait_for_selector('.cards')
 
 def open_game(page,game):
-    page.evaluate("""game=>{closeHintNotice();document.body.classList.remove('tutor-active');withSeed('v318-u14-'+game,()=>{const g=generateRegisteredCandidate(game,'easy');installGeneratedSession(game,'easy',g,{context:'normal'});historyInit(true);startTimer(true,0,false);drawGameUi()})}""",game)
+    page.evaluate("""game=>{closeHintNotice();document.body.classList.remove('tutor-active');withSeed('v318-u14-'+game,()=>{const g=game==='tango'?normalLaunchCandidate(game,'easy',localDay(),'easy-001'):generateRegisteredCandidate(game,'easy');installGeneratedSession(game,'easy',g,{context:'normal'});statsStart(current);historyInit(true);startTimer(true,0,false);drawGameUi()})}""",game)
     page.wait_for_selector('.panel .toolbar')
 
 def action_state(page):
@@ -46,6 +46,12 @@ def action_state(page):
 
 def assert_action_parity(page,game,reference=None):
     state=action_state(page)
+    if game=='tango':
+        assert state['ids']==CANONICAL+['directSunBtn'],state
+        assert state['texts'][-1]=='☀ Soleil',state
+        assert page.locator('#directSunBtn').get_attribute('aria-controls')=='tboard'
+        assert page.locator('#directSunBtn').get_attribute('aria-pressed')=='false'
+        state={**state,'ids':state['ids'][:-1],'texts':state['texts'][:-1]}
     assert state['ids']==CANONICAL,(game,state)
     assert state['scrollWidth']<=state['innerWidth']+1,(game,state)
     if reference is not None: assert state['texts']==reference,(game,state['texts'],reference)
@@ -82,7 +88,7 @@ with sync_playwright() as p:
             if reference is None: reference=state['texts']
             if name=='phone-portrait':
                 r=state['rects']
-                row1=[r[x] for x in CANONICAL[:4]];row2=[r[x] for x in CANONICAL[4:]]
+                row1=[r[x] for x in CANONICAL[:4]];row2=[r[x] for x in CANONICAL[4:]+(['directSunBtn'] if game=='tango' else [])]
                 assert max(abs(x['t']-row1[0]['t']) for x in row1)<=2,(game,r)
                 assert max(abs(x['t']-row2[0]['t']) for x in row2)<=2,(game,r)
                 assert row2[0]['t']>=max(x['b'] for x in row1)-1,(game,r)

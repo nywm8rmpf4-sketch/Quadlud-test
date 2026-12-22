@@ -1,5 +1,5 @@
 from pathlib import Path
-from qa_runtime_loader import runtime_sources, runtime_styles
+from qa_runtime_loader import install_runtime, runtime_sources, runtime_styles
 import re
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parent.parent/'GitHub'
@@ -8,7 +8,9 @@ for pat in [r'<link rel="stylesheet"[^>]+>',r'<link rel="manifest"[^>]+>',r'<lin
 css=runtime_styles(ROOT);scripts=runtime_sources(ROOT)
 def load(page):
     page.set_content(html);page.add_style_tag(content=css)
-    for src in scripts: page.add_script_tag(content=src)
+    # Launch only commits after a successful save. about:blank has opaque storage.
+    page.evaluate("""()=>{const data=new Map();const storage={getItem:k=>data.has(String(k))?data.get(String(k)):null,setItem:(k,v)=>data.set(String(k),String(v)),removeItem:k=>data.delete(String(k)),clear:()=>data.clear(),key:i=>[...data.keys()][i]??null,get length(){return data.size}};Object.defineProperty(window,'localStorage',{value:storage,configurable:true});}""")
+    install_runtime(page, ROOT, scripts)
 def launch_sync(page,game,diff):
     return page.evaluate("""([game,diff])=>{const oldRaf=window.requestAnimationFrame,oldSetTimeout=window.setTimeout;window.requestAnimationFrame=fn=>{fn();return 1};window.setTimeout=(fn,ms,...args)=>{if(ms<=20)fn(...args);return 1};try{return withSeed(`stage26-launch:${game}:${diff}`,()=>{launch(game,diff);const profile=current?.difficultyProfile||{};return {game:current?.game,diff:current?.diff,tier:profile.minimumRequiredTier,completed:current?.completed,hasLifecycle:GameRegistry.hasCapability(game,'sessionLifecycle')};});}finally{window.requestAnimationFrame=oldRaf;window.setTimeout=oldSetTimeout}}""",[game,diff])
 def force_win(page,game):

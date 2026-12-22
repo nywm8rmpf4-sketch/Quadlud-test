@@ -22,8 +22,9 @@ with sync_playwright() as p:
     for game in games:
         page.evaluate("""game=>withSeed('v319-final-shared-'+game,()=>{
           closeHintNotice();
-          const g=generateRegisteredCandidate(game,'easy');
+          const g=game==='tango'?normalLaunchCandidate(game,'easy',localDay(),'easy-001'):generateRegisteredCandidate(game,'easy');
           installGeneratedSession(game,'easy',g,{context:'normal'});
+          statsStart(current);
           historyInit(true);
           startTimer(true,0,false);
           drawGameUi();
@@ -38,6 +39,8 @@ with sync_playwright() as p:
           innerWidth
         })""")
         assert state['game'] == game, state
+        if game=='tango':
+            assert page.evaluate("()=>!!current.attemptId && current.generationStats.poolEntryId==='easy-001'")
         assert state['toolbarButtons'] >= 6, state
         assert state['undoDisabled'] and state['redoDisabled'], state
         assert state['scrollWidth'] <= state['innerWidth'] + 1, state
@@ -49,6 +52,7 @@ with sync_playwright() as p:
           innerWidth
         })""")
         assert tutor['present'], (game, tutor)
+        assert not page.locator('.walkthrough-panel [role=alert]').count(),game
         assert tutor['scrollWidth'] <= tutor['innerWidth'] + 1, (game, tutor)
         close = page.locator('#walkthroughClose')
         if close.count():

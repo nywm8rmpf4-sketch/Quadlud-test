@@ -1,7 +1,7 @@
 from pathlib import Path
 import json,re
 from playwright.sync_api import sync_playwright
-from qa_runtime_loader import runtime_sources,runtime_styles
+from qa_runtime_loader import install_runtime, runtime_sources,runtime_styles
 
 ROOT=Path(__file__).resolve().parents[1]/'GitHub'
 HTML=(ROOT/'index.html').read_text(encoding='utf-8')
@@ -12,7 +12,7 @@ CSS=runtime_styles(ROOT);SCRIPTS=runtime_sources(ROOT)
 def load(page):
     page.set_content(HTML,wait_until='domcontentloaded');page.add_style_tag(content=CSS)
     page.evaluate("""()=>{const d=new Map();const s={getItem:k=>d.get(String(k))??null,setItem:(k,v)=>d.set(String(k),String(v)),removeItem:k=>d.delete(String(k)),clear:()=>d.clear(),key:i=>[...d.keys()][i]??null,get length(){return d.size}};Object.defineProperty(window,'localStorage',{configurable:true,value:s})}""")
-    for source in SCRIPTS: page.add_script_tag(content=source)
+    install_runtime(page, ROOT, SCRIPTS)
     page.wait_for_selector('.cards')
 
 def seed(page):

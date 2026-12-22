@@ -1,0 +1,17 @@
+{
+  "2026-01-15": {
+    "id": "medium-015",
+    "fingerprint": "qfp1-8a136f7bc47c621eebef883ac0aa7873",
+    "seed": "quadlud-daily-v2.23:s2:g2:2026-01-15:tango:medium"
+  },
+  "2026-08-17": {
+    "id": "medium-028",
+    "fingerprint": "qfp1-e2641fe84a25e97ddbcda9b26bbc3a54",
+    "seed": "quadlud-daily-v2.23:s2:g2:2026-08-17:tango:medium"
+  },
+  "2027-02-28": {
+    "id": "medium-063",
+    "fingerprint": "qfp1-5f99ce64129aa9a6c894ad3ee1ebfef0",
+    "seed": "quadlud-daily-v2.23:s2:g2:2027-02-28:tango:medium"
+  }
+}
