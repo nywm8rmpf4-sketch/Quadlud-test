@@ -1,19 +1,5 @@
 name: QUADLUD v3.1.9-D LIGHTHOUSES candidate QA
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'app.js'
-      - 'build-info.json'
-      - 'index.html'
-      - 'manifest.webmanifest'
-      - 'styles-core.css'
-      - 'sw.js'
-      - 'victory-presentation.js'
-      - 'qa-public/tests/v318-f1-victory-presentation.test.js'
-      - 'qa-public/tests/v318-f1-victory-review-browser.test.py'
-      - 'qa-public/tests/v319-d-lighthouses-*'
-      - '.github/workflows/v319-d-lighthouses.yml'
   workflow_dispatch:
 permissions: {contents: read}
 concurrency:

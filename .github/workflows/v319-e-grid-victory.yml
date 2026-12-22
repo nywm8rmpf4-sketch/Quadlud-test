@@ -1,21 +1,5 @@
 name: QUADLUD v3.1.9-E grid victory candidate QA
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'app.js'
-      - 'build-info.json'
-      - 'index.html'
-      - 'manifest.webmanifest'
-      - 'styles-core.css'
-      - 'sw.js'
-      - 'victory-presentation.js'
-      - 'qa-public/tests/v318-f1-victory-presentation.test.js'
-      - 'qa-public/tests/v318-f1-victory-review-browser.test.py'
-      - 'qa-public/tests/v319-d-lighthouses-victory-contract.test.js'
-      - 'qa-public/tests/v319-e-grid-victory-*'
-      - 'qa-public/tests/v319-c-snd3-product-integration.test.js'
-      - '.github/workflows/v319-e-grid-victory.yml'
   workflow_dispatch:
 permissions: {contents: read}
 concurrency:

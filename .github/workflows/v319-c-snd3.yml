@@ -1,24 +1,5 @@
 name: QUADLUD v3.1.9-C SND-3 candidate QA
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'audio-*.js'
-      - 'app.js'
-      - 'data-serialization.js'
-      - 'victory-presentation.js'
-      - 'index.html'
-      - 'sw.js'
-      - 'manifest.webmanifest'
-      - 'build-info.json'
-      - 'qa-public/tests/sound-audio-*'
-      - 'qa-public/tests/manual/sound-preview.html'
-      - 'qa-public/tests/v319-c-snd3-product-integration.test.js'
-      - 'qa-public/tests/v318-f1-victory-presentation.test.js'
-      - 'qa-public/tests/data-serialization.test.js'
-      - 'qa-public/tests/precompute-16-contract.test.js'
-      - 'qa-public/tests/fixtures/persistence-v223-baseline.json'
-      - '.github/workflows/v319-c-snd3.yml'
   workflow_dispatch:
 permissions: {contents: read}
 concurrency:
