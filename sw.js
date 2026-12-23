@@ -3,7 +3,7 @@
  * Copyright © 2026 Serge Benoliel. All rights reserved.
  * Proprietary software. Copying, modification, redistribution or exploitation without prior written authorization is prohibited.
  */
-const CACHE='quadlud-v3.2.1-test-rel7b';
+const CACHE='quadlud-v3.2.1-test-rel8b';
 // Existing v5 documents retain the v1 transport until their next navigation.
 const OLD_REQUEST=new URL('./tango-coach-worker.js?v=coach-r4-b3-v1',self.location.href).href;
 const OLD_WORKER='./tango-coach-worker-v1.js?v=3.2.1-l2-coachquota1';
@@ -15,16 +15,17 @@ const ASSETS=['./',
 './tango446.bin',
 './tango446.css?v=rel5',
 
+'./tango-human-pedagogy-r4.js?v=3.2.1-446-rel8',
 './tango-human-pedagogy-r4.js?v=3.2.1-l2-coachquota1',
 './tango-runtime.js?v=3.2.1-l2-coachquota1',
-'./tango-coach-session.js?v=3.2.1-446-rel7b',
+'./tango-coach-session.js?v=3.2.1-446-rel8',
 './tango-coach-worker-port.js?v=3.2.1-446-rel7b',
 './tango-coach-worker.js?v=coach-r4-b3-v2-quota1',
 './tango-coach-worker-v1.js?v=3.2.1-l1-r4-compact1',
 './move-trust.js?v=3.2.1-446-rel7b',
 './sudoku-runtime.js?v=3.2.1-l1-gbind1',
 './precompute-worker.js?v=3.2.1-446-v2',
-'./app.js?v=3.2.1-446-rel7b',
+'./app.js?v=3.2.1-446-rel8',
 './game-session-adapters.js?v=3.2.1-l1-qrenew1',
 './queens-pedagogy.js?v=3.2.1-l1-qbudget1',
 './queens-logic.js?v=3.2.1-l1-qbudget1',
@@ -218,7 +219,7 @@ OLD_WORKER,
 './build-info.json',
 './LICENSE'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(url=>url==='./index.html'||url==='./'||url==='./tango-tutor446.mjs'?new Request(url,{cache:'reload'}):url))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>['quadlud-v3.2.1-test-rel6','quadlud-v3.2.1-test-rel5','quadlud-v3.2.1-test-rel4','quadlud-v3.2.1-test-rel3','quadlud-v3.2.1-test-rel2','quadlud-v3.2.1-work-tutor446-rel1','quadlud-v3.2.1-test-bind1','quadlud-v3.2.1-work-tutor446-e5','quadlud-v3.2.1-work-tutor446-e4','quadlud-v3.2.1-work-b3-v67','quadlud-v3.2.1-work-b3-v46','quadlud-v3.2.1-work-b3-v45','quadlud-v3.2.1-work-b3-v44','quadlud-v3.2.1-work-b3-v43','quadlud-v3.2.1-work-b3-v35','quadlud-v3.2.1-work-b3-v34','quadlud-v3.2.1-work-b3-v33','quadlud-v3.2.1-work-b3-v32','quadlud-v3.2.1-work-b3-v31','quadlud-v3.2.1-work-b3-v30','quadlud-v3.2.1-work-b3-v29','quadlud-v3.2.1-work-b3-v28','quadlud-v3.2.1-work-b3-v27','quadlud-v3.2.1-work-b3-v26','quadlud-v3.2.1-work-b3-v25','quadlud-v3.2.1-work-b3-v24','quadlud-v3.2.1-work-b3-v23','quadlud-v3.2.1-work-b3-v22','quadlud-v3.2.1-work-b3-v21','quadlud-v3.2.1-work-b3-v20','quadlud-v3.2.1-work-b3-v19','quadlud-v3.2.1-work-b3-v18','quadlud-v3.2.1-work-b3-v17','quadlud-v3.2.1-work-b3-v16','quadlud-v3.2.1-work-b3-v15','quadlud-v3.2.1-work-b3-v14','quadlud-v3.2.1-work-b3-v13','quadlud-v3.2.1-work-b3-v12','quadlud-v3.2.1-work-b3-v11','quadlud-v3.2.1-work-b3-v10','quadlud-v3.2.1-work-b3-v9','quadlud-v3.2.1-work-b3-v8','quadlud-v3.2.1-work-b3-v7','quadlud-v3.2.1-work-b3-v6','quadlud-v3.2.1-work-b3-v5','quadlud-v3.2.1-work-b3-v4','quadlud-v3.2.1-work-b3-v3','quadlud-v3.2.1-work-b3-v2','quadlud-v3.2.1-work-b3-v1','quadlud-v3.2.0-release-r1-v1','quadlud-v3.2.1-work-b2-v1'].includes(k)).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>['quadlud-v3.2.1-test-rel7b','quadlud-v3.2.1-test-rel6','quadlud-v3.2.1-test-rel5','quadlud-v3.2.1-test-rel4','quadlud-v3.2.1-test-rel3','quadlud-v3.2.1-test-rel2','quadlud-v3.2.1-work-tutor446-rel1','quadlud-v3.2.1-test-bind1','quadlud-v3.2.1-work-tutor446-e5','quadlud-v3.2.1-work-tutor446-e4','quadlud-v3.2.1-work-b3-v67','quadlud-v3.2.1-work-b3-v46','quadlud-v3.2.1-work-b3-v45','quadlud-v3.2.1-work-b3-v44','quadlud-v3.2.1-work-b3-v43','quadlud-v3.2.1-work-b3-v35','quadlud-v3.2.1-work-b3-v34','quadlud-v3.2.1-work-b3-v33','quadlud-v3.2.1-work-b3-v32','quadlud-v3.2.1-work-b3-v31','quadlud-v3.2.1-work-b3-v30','quadlud-v3.2.1-work-b3-v29','quadlud-v3.2.1-work-b3-v28','quadlud-v3.2.1-work-b3-v27','quadlud-v3.2.1-work-b3-v26','quadlud-v3.2.1-work-b3-v25','quadlud-v3.2.1-work-b3-v24','quadlud-v3.2.1-work-b3-v23','quadlud-v3.2.1-work-b3-v22','quadlud-v3.2.1-work-b3-v21','quadlud-v3.2.1-work-b3-v20','quadlud-v3.2.1-work-b3-v19','quadlud-v3.2.1-work-b3-v18','quadlud-v3.2.1-work-b3-v17','quadlud-v3.2.1-work-b3-v16','quadlud-v3.2.1-work-b3-v15','quadlud-v3.2.1-work-b3-v14','quadlud-v3.2.1-work-b3-v13','quadlud-v3.2.1-work-b3-v12','quadlud-v3.2.1-work-b3-v11','quadlud-v3.2.1-work-b3-v10','quadlud-v3.2.1-work-b3-v9','quadlud-v3.2.1-work-b3-v8','quadlud-v3.2.1-work-b3-v7','quadlud-v3.2.1-work-b3-v6','quadlud-v3.2.1-work-b3-v5','quadlud-v3.2.1-work-b3-v4','quadlud-v3.2.1-work-b3-v3','quadlud-v3.2.1-work-b3-v2','quadlud-v3.2.1-work-b3-v1','quadlud-v3.2.0-release-r1-v1','quadlud-v3.2.1-work-b2-v1'].includes(k)).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 // index.html belongs to the installed asset set. Never replace it with
 // a navigation response (maintenance pages may even return HTTP 200).
 self.addEventListener('fetch',e=>{

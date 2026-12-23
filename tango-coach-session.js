@@ -444,18 +444,30 @@
       path.push(s.n);
       const boundary=path[fresh.undoCount];
       if(boundary?.id!==fresh.boundaryNodeId)return false;
-      // A settled moon may have carried the transient first-tap marker at
-      // the ancestor. Never accept a pending current board or revive the marker.
-      const touched=new Set();
-      let match=-1;
+      // Walk the active branch once, from cursor to trusted prefix. Between
+      // proved placements an excursion may touch only cells empty at return.
+      // A surviving guided placement reduces the goal to its own parent.
+      let goal=path[0].snapshot,goalKey=key,match=-1;
       for(let i=0;i<path.length;i++){
-        const n=path[i],snap=n.snapshot;
-        if(i>=fresh.undoCount&&JSON.stringify({...snap,tangoPendingCell:null})===key){
-          if([...touched].some(k=>snap.state[Math.floor(k/6)][k%6]!==-1))return false;
-          match=i;break;
+        const n=path[i],snap=n.snapshot,inPrefix=i>=fresh.undoCount;
+        const guided=n.action.type==='COACH_APPLY';
+        if(inPrefix||guided){
+          // Only an older, settled moon can have a transient first-tap marker.
+          const same=JSON.stringify({...snap,tangoPendingCell:null})===goalKey;
+          if(same){
+            if(inPrefix){match=i;break}
+            const q=root.QuadludMoveTrust.qualificationForNode(n,undefined,h,c);
+            if(q?.status!=='PROVED_LOGICAL'||q.origin!=='guided'||snap.tangoPendingCell!==null||
+               !supportedStep(c,h,n))return false;
+            const parent=path[i+1];
+            if(parent.error||parent.snapshot.tangoPendingCell!==null)return false;
+            goal=parent.snapshot;goalKey=JSON.stringify(goal);
+            continue;
+          }
         }
         if(n===s.n)break;
-        const d=n.action.changes[0];touched.add(6*d.row+d.column);
+        const d=n.action.changes[0];
+        if(goal.state[d.row][d.column]!==-1)return false;
       }
       if(match<0)return false;
       for(let i=path.length-2;i>=match;i--){

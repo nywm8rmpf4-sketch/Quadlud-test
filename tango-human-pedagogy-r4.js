@@ -254,6 +254,8 @@ function installCoach(){
     const flow=current.hintFlow;
         const session=current,h=session.moveHistory,node=h.nodes[h.cursor],language=locale(),
       epoch=()=>root.QuadludCoachSession?.stats().epoch,turn=epoch();
+    const cursor=h.cursor,attempt=session.attemptId,grid=session.generationStats?.poolEntryId,
+      receipt=root.QuadludCoachSession?.consumption?.();
     let used=false,position=0;
     const valid=()=>!used&&current===session&&session.hintFlow===flow&&flow.plan===retained&&
       h===session.moveHistory&&h.nodes[h.cursor]===node&&flow.stageIndex===position&&
@@ -286,7 +288,12 @@ function installCoach(){
            !valid()||position!==at||button.textContent!==caption||content()!==rendered||
            !button.getClientRects().length||!text.getClientRects().length)return;
         const boundary=root.QuadludMoveTrust?.currentBoundary();
-        if(!boundary?.valid||boundary.undoCount||boundary.cursorNodeId!==h.cursor||
+        // Recheck the same proved return as at admission, on both reveal and explicit apply.
+        if(!boundary?.valid||boundary.cursorNodeId!==cursor||h.cursor!==cursor||
+           session.attemptId!==attempt||session.generationStats?.poolEntryId!==grid||
+           root.QuadludCoachSession?.consumption?.()!==receipt||
+           JSON.stringify(retained)!==JSON.stringify(plan)||
+           (boundary.undoCount!==0&&!root.QuadludCoachSession?.returnedCheckpoint?.(boundary))||
            root.QuadludCoachExit?.stopLate())return;
         if(!final){
           flow.stageIndex=++position;
@@ -301,7 +308,7 @@ function installCoach(){
           document.querySelector('#hintNotice .coach-window-actions button')?.focus({preventScroll:true});
           return
         }
-        if(button.id!=='coachWindowApply'||JSON.stringify(retained)!==JSON.stringify(plan)||
+        if(button.id!=='coachWindowApply'||
            pattern&&!root.QuadludCoachSession?.pattern(retained)||!valid())return;
         used=true;button.disabled=true;
             const before=historySnapshotKey();coachUsage(3,stage.presentation?.technique||null);markHintUsed();updateScoreFlags();focusCoachStage(stage,true);if(!Base._test?.applyVisibleMove?.(active)){current.hintFlow=null;showCoach(`<b>${tr('hintError')}</b>`);return}drawGameUi();const reasoning={...presenter.legacyReasoning(activeD,[]),humanProofPolicy:POLICY,humanProofKind:active.displayProof?.kind||'engine-proof',selectedMove:{target:copy(active.target),value:active.value}};const recorded=historyRecord({type:'COACH_APPLY',reasoning,coachStage:3,coachFlowVersion:8},before);if(recorded&&current===session&&session.diff==='expert'&&!session.training)attest.issue(session,h,node,before,reasoning);current.hintFlow=null;const title=stage.presentation?.explanation?.title||'',why=stage.presentation?.explanation?.why||'',action=stage.presentation?.explanation?.move||presenter.conclusionText(activeD);showCoach(`<span class="coach-progress">${activeStages.length+1}/${activeStages.length+1}</span>${title?`<b>${title}</b>`:''}${title&&why?'<br>':''}${why}${action?`<br><b>${tr('hintMove')} :</b> ${action}`:''}`);maybeAutoFinish();saveCurrent();haptic(12)
