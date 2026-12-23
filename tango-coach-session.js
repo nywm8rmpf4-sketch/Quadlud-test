@@ -332,6 +332,143 @@
     return {hooks,stats,changed:safe(changed),read:safe(read)};
   }
   // Never identify two attempts or two catalogue entries by a shared cursor.
+  // Consultation only. Never replace the history boundary or grant credit.
+  const anchors=new WeakMap();
+  function anchorKey(c,h){
+    return JSON.stringify([identity(c,'h0'),c.diff,c.generationStats.fingerprint,
+      c.generationStats.poolVersion,c.generationStats.poolFingerprint,[...c.givens],c.edges,h.schema,h.nodes.h0.action,h.nodes.h0.snapshot]);
+  }
+  function rememberRoot(c,h){
+    try{
+      const old=anchors.get(c);
+      if(old&&(old.h===h||h.cursor!=='h0'||h.nextId!==1))return;
+      if(!root.validPrintedTangoRoot?.(c,h))return;
+      const n=h.nodes.h0;
+      if(c!==current||h!==c.moveHistory||h.schema!==1||c.game!=='tango'||c.n!==6||c.training||c.daily||c.challenge||c.learning||
+         !identity(c,'h0')||n.id!=='h0'||n.parent!==null||n.action?.type!=='START'||n.action.game!=='tango'||
+         n.snapshot.game!=='tango'||n.snapshot.tangoPendingCell!==null||n.snapshot.tangoDerivedRelations?.length!==0)return;
+      anchors.set(c,{h,n,key:anchorKey(c,h)});
+    }catch{}
+  }
+  // A trusted prefix is necessary but never sufficient. Recheck public
+  // premises on their own parent; no inferred or hypothetical links here.
+  function supportedStep(c,h,n){
+    const a=n.action,d=a.changes[0],p=h.nodes[n.parent].snapshot.state;
+    if(n.error||d.from!==-1||![0,1].includes(d.to))return false;
+    const r=a.type==='COACH_APPLY'?a.reasoning:
+      (n.placement?root.QuadludTangoPlacement.read(n,c,h):n.justification)?.detail?.deduction;
+    const key=x=>Array.isArray(x)&&x.length===2&&x.every(i=>Number.isInteger(i)&&i>=0&&i<6)?6*x[0]+x[1]:-1;
+    const target=6*d.row+d.column;
+    if(r?.source!=='tango-inference-engine'||r.game!=='tango'||!Array.isArray(r.premises)||
+       !r.conclusions.some(x=>x.type==='VALUE'&&key(x.cell)===target&&x.value===d.to))return false;
+    const values=[],links=[];
+    for(const x of r.premises){
+      if(x.hypothesis||x.dependencies?.length)return false;
+      if(x.kind==='RELATION'){links.push(x);continue}
+      const k=key(x.cell);
+      if(x.kind!=='VALUE'||k<0||x.source!==(c.givens.has(k)?'given':'board')||
+         ![0,1].includes(x.value)||p[x.cell[0]][x.cell[1]]!==x.value)return false;
+      values.push(x);
+    }
+    if(r.rule==='RELATION_PROPAGATION'&&values.length===1&&links.length===1){
+      const l=links[0],start=key(values[0].cell);
+      let at=start,parity=0;
+      if(!((key(l.a)===start&&key(l.b)===target)||(key(l.b)===start&&key(l.a)===target)))return false;
+      // Saves may omit the path. Reconstruct only connectivity/parity of
+      // printed edges, rejecting ambiguity, never searching for cell values.
+      if(l.path===undefined){
+        const reached=new Map([[start,0]]);
+        for(const [k,v] of reached){
+          for(const [i,j,dir,sign] of c.edges){
+            const u=i*6+j,w=u+(dir==='r'?1:6);
+            if(k!==u&&k!==w)continue;
+            const other=k===u?w:u,next=v^(sign==='='?0:1);
+            if(reached.has(other)&&reached.get(other)!==next)return false;
+            reached.set(other,next);
+          }
+        }
+        return reached.has(target)&&l.relation===(reached.get(target)?'OPPOSITE':'SAME')&&
+          (values[0].value^reached.get(target))===d.to;
+      }
+      const path=key(l.a)===start?l.path:l.path.slice().reverse();
+      for(const edge of path){
+        const x=key(edge.a),y=key(edge.b);
+        if(x<0||y<0||!edge.explicit||edge.source!=='explicit'||edge.dependencies?.length||
+           (at!==x&&at!==y)||!c.edges.some(([i,j,dir,sign])=>{
+             const u=i*6+j,v=u+(dir==='r'?1:6);
+             return ((u===x&&v===y)||(u===y&&v===x))&&edge.parity===(sign==='='?0:1);
+           }))return false;
+        parity^=edge.parity;at=at===x?y:x;
+      }
+      return at===target&&l.relation===(parity?'OPPOSITE':'SAME')&&(values[0].value^parity)===d.to;
+    }
+    if(links.length||values.some(x=>x.value===d.to))return false;
+    const cells=[target,...values.map(x=>key(x.cell))];
+    if(new Set(cells).size!==cells.length)return false;
+    const row=cells.every(k=>Math.floor(k/6)===d.row),col=cells.every(k=>k%6===d.column);
+    return (row||col)&&(r.rule==='BALANCE_QUOTA'&&values.length===3||
+      r.rule==='TRIPLE_CONSTRAINT'&&values.length===2&&Math.max(...cells)-Math.min(...cells)===(row?2:12));
+  }
+  function returnedCheckpoint(b,input){
+    try{
+      const c=current,s=anchors.get(c),h=c.moveHistory;
+      if(!b?.valid||!(b.undoCount>0)||!s||s.h!==h||s.n!==h.nodes.h0||s.key!==anchorKey(c,h)||
+         c.game!=='tango'||c.n!==6||c.training||c.completed||c.daily||c.challenge||c.learning||
+         c.exploration?.active||c.lastError||c.postVictoryReview?.active||c.tangoPendingCell!=null||c.tangoDerivedRelations?.length||
+         h.cursor!==b.cursorNodeId||h.cursor==='h0'||paused)return false;
+      const key=historySnapshotKey();
+      const fresh=root.QuadludMoveTrust.currentBoundary();
+      if(!fresh.valid||fresh.cursorNodeId!==h.cursor||b.boundaryNodeId!==fresh.boundaryNodeId||
+         b.undoCount!==fresh.undoCount||h.nodes[h.cursor].error)return false;
+      const path=[];
+      if(JSON.stringify(h.nodes[h.cursor].snapshot)!==key)return false;
+      // Verify the actual branch, even if some prior gestures lack a logical proof.
+      let id=h.cursor;
+      const seen=new Set();
+      while(id!=='h0'){
+        const n=h.nodes[id],p=h.nodes[n.parent],a=n.action,d=a.changes?.[0];
+        if(seen.has(id)||n.id!==id||p.id!==n.parent||!p.children.includes(id)||
+           a.game!=='tango'||!['SET_SYMBOL','COACH_APPLY'].includes(a.type)||a.changes.length!==1||
+           n.snapshot.game!=='tango'||!d||![d.row,d.column].every(i=>Number.isInteger(i)&&i>=0&&i<6)||
+           c.givens.has(d.row*6+d.column)||![-1,0,1].includes(d.to)||d.from===d.to||
+           p.snapshot.state[d.row][d.column]!==d.from)return false;
+        if(a.type==='COACH_APPLY'){
+          if(a.coachStage!==3||a.coachFlowVersion!==8||!root.QuadludMoveTrust.guidedShape(n))return false;
+        }else if(a.target?.row!==d.row||a.target?.column!==d.column)return false;
+        const after=p.snapshot.state.map(row=>row.slice());
+        after[d.row][d.column]=d.to;
+        if(JSON.stringify(after)!==JSON.stringify(n.snapshot.state))return false;
+        if(n.snapshot.tangoDerivedRelations?.length!==0)return false;
+        path.push(n);seen.add(id);id=n.parent;
+      }
+      path.push(s.n);
+      const boundary=path[fresh.undoCount];
+      if(boundary?.id!==fresh.boundaryNodeId)return false;
+      // A settled moon may have carried the transient first-tap marker at
+      // the ancestor. Never accept a pending current board or revive the marker.
+      const touched=new Set();
+      let match=-1;
+      for(let i=0;i<path.length;i++){
+        const n=path[i],snap=n.snapshot;
+        if(i>=fresh.undoCount&&JSON.stringify({...snap,tangoPendingCell:null})===key){
+          if([...touched].some(k=>snap.state[Math.floor(k/6)][k%6]!==-1))return false;
+          match=i;break;
+        }
+        if(n===s.n)break;
+        const d=n.action.changes[0];touched.add(6*d.row+d.column);
+      }
+      if(match<0)return false;
+      for(let i=path.length-2;i>=match;i--){
+        const n=path[i],d=n.action.changes[0],pending=n.snapshot.tangoPendingCell;
+        if(pending!==null&&(d.to!==0||JSON.stringify(pending)!==JSON.stringify([d.row,d.column])))return false;
+        if(!supportedStep(c,h,n))return false;
+      }
+      if(!input)return true;
+      return owner===c&&cursor===h.cursor&&binding===identity(c,cursor)&&
+        input.sessionId===String(epoch)&&input.puzzleId===binding&&input.diff===c.diff&&
+        JSON.stringify([input.board.n,input.board.state,input.board.edges,[...input.board.givens],input.board.derivedRelations])===publicKey();
+    }catch{return false}
+  }
   function identity(session,node){
     const attempt=session?.attemptId,grid=session?.generationStats?.poolEntryId;
     if(typeof attempt!=='string'||!attempt.trim()||typeof grid!=='string'||!grid.trim()||
@@ -380,7 +517,7 @@
   });
   function trustedBoundary(){
     const b=QuadludMoveTrust.currentBoundary();
-    return b.valid&&b.undoCount===0&&b.cursorNodeId===cursor&&b.boundaryNodeId===cursor?b:null;
+    return b.valid&&b.cursorNodeId===cursor&&((b.undoCount===0&&b.boundaryNodeId===cursor)||returnedCheckpoint(b))?b:null;
   }
   // Only the first trusted click may wait. Do not retry a failed transport.
   function prepareAfterMove(){
@@ -502,9 +639,7 @@
     const job=proof;
     if(!job?.selected||!job.candidate||job.owner!==current||job.ticket!==ticket||
        job.turn!==epoch||job.cursor!==cursor||!eligible()||prefs().lang!==job.lang)return;
-    const boundary=QuadludMoveTrust.currentBoundary();
-    if(!boundary.valid||boundary.undoCount!==0||boundary.cursorNodeId!==cursor||
-       boundary.boundaryNodeId!==cursor)return;
+    if(!trustedBoundary())return;
     const board=tangoLogicBoard();
     board.givens=[...board.givens];
     if(JSON.stringify([epoch,cursor,ticket.epoch,current.diff,job.lang,board,plan])===job.key)
@@ -662,7 +797,7 @@
     invalidate(); // terminate any unfinished calculation before synchronous fallback
     return null;
   }
-  root.QuadludCoachSession=Object.freeze({rememberQuota,quotaPlan,rootTicket:roots.hooks,prepareExpert,prepareAfterMove,dismissPreparation,transition,invalidate,read,pattern,
+  root.QuadludCoachSession=Object.freeze({rememberRoot,returnedCheckpoint,rememberQuota,quotaPlan,rootTicket:roots.hooks,prepareExpert,prepareAfterMove,dismissPreparation,transition,invalidate,read,pattern,
     consumption:()=>consumed,
     stats:()=>({...counts,epoch,ready,quotaReady:!!quota,...roots.stats()})});
   root.addEventListener('pagehide',invalidate);

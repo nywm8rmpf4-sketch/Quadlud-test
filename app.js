@@ -1211,7 +1211,21 @@ function reasoningPresenter(game){
 function cloneGrid(x){return SessionCore.cloneGrid(x)}
 function puzzleSnapshot(){return SessionHistory.puzzleSnapshot(current)}
 function historySnapshotKey(s=puzzleSnapshot()){return SessionCore.snapshotKey(s)}
-function historyInit(force=false,prepared=false){if(force){globalThis.QuadludTangoPlacement?.cancel();globalThis.QuadludMobileCoachUi?.withdraw?.();globalThis.QuadludCoachSession?.transition();}const h=SessionHistory.ensureHistory(current,force&&!prepared);if(force&&freshTangoSessions.delete(current))globalThis.QuadludCoachSession?.rootTicket?.capture(h);return h}
+// Verify the printed clues at installation/resume. No private values go to the Coach.
+function validPrintedTangoRoot(c,h){
+  if(c?.game!=='tango'||c.training||c.daily||c.challenge||c.learning)return;
+  try{
+    const g=c.generationStats,a=globalThis.QuadludTangoRuntimePoolData.pools[c.diff].find(x=>x.id===g.poolEntryId);
+    if(!a||g.fingerprint!==a.fingerprint||g.poolFingerprint!==a.fingerprint||
+       g.poolVersion!==globalThis.QuadludTangoRuntimePoolData.version||
+       JSON.stringify([a.givens,a.edges])!==JSON.stringify([[...c.givens],c.edges]))return;
+    const rows=h.nodes.h0.snapshot.state;
+    if(rows.length!==6||rows.some((row,r)=>row.length!==6||row.some((v,k)=>
+      a.givens.includes(6*r+k)?v!==a.solution[r][k]:v!==-1)))return;
+    return true;
+  }catch{}
+}
+function historyInit(force=false,prepared=false){if(force){globalThis.QuadludTangoPlacement?.cancel();globalThis.QuadludMobileCoachUi?.withdraw?.();globalThis.QuadludCoachSession?.transition();}const h=SessionHistory.ensureHistory(current,force&&!prepared);if(force&&current?.game==='tango')globalThis.QuadludCoachSession?.rememberRoot?.(current,h);if(force&&freshTangoSessions.delete(current))globalThis.QuadludCoachSession?.rootTicket?.capture(h);return h}
 function historyNode(){return SessionHistory.historyNode(current)}
 function historyCanUndo(){if(!current)return false;if(postVictoryReviewCanUndo(current))return true;return !current.completed&&!paused&&SessionHistory.canUndo(current)}
 function historyRedoTarget(){return SessionHistory.redoTarget(current)}
@@ -2070,6 +2084,7 @@ if(c.game==='tango'&&!c.training&&!matches446Save(c)){
  showToast(privateRefusal());return
 }
 stopTimer();current=c;if(c.game==='tango'&&c.hintFlow?.kind==='tango-human-progressive-proof')c.hintFlow=null;globalThis.QuadludCoachSession?.transition('resumeSaved');historyInit(false);
+  if(c.game==='tango')globalThis.QuadludCoachSession?.rememberRoot?.(c,c.moveHistory);
   globalThis.QuadludGameSessionAdapters?.[c.game]?.restoreGuidedEvidence?.(c);
   renderGameUi(c);if(postVictoryReviewActive(c))freezePostVictoryReviewTimer(c.postVictoryReview.officialSeconds);else startTimer(true,s.elapsed||0,false);diagnosticStart('resume',{resumed:true});updatePauseButton();refreshExplorationPanel();showToast(tr('restored'));if(!c.training)startBackgroundPrecompute(c.game,c.diff)}
 
@@ -2322,7 +2337,7 @@ function finish(t,outcome='solved'){
   let snapshot=current?{...current}:null;clearSaved();renderTimer(true);status(`${t} — ${fmt(elapsedBase)}`,true);updatePauseButton();
   if(outcome==='solved'&&snapshot){AudioEvents.emit('VICTORY');victoryAnimationFrame=requestAnimationFrame(()=>{victoryAnimationFrame=null;celebrateBoard(snapshot.game);victoryOverlayTimer=setTimeout(()=>{victoryOverlayTimer=null;victoryOverlay(snapshot,total)},2100)})}
 }
-WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel6').catch(()=>{}));
+WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel7').catch(()=>{}));
 discardLegacyPersistence();AudioEvents.sync();applyPrefs();document.addEventListener('pointerdown',()=>AudioEvents.unlock(),{once:true,capture:true});document.addEventListener('keydown',()=>AudioEvents.unlock(),{once:true,capture:true});try{window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(prefs().theme==='auto')applyPrefs()})}catch(_){}initialView();
 
 

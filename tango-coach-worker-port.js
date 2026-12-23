@@ -32,15 +32,16 @@
   // for the speculative position must never cross that boundary.
   function create(){
     const cache=root.QuadludTangoCoachPlanCache.create(compute,{preserveEdgeOrder:true});
-    function eligible(boundary){
+    function eligible(boundary,view){
       if(boundary?.valid===true&&boundary.undoCount===0&&boundary.cursorNodeId&&
          boundary.cursorNodeId===boundary.boundaryNodeId)return true;
+      if(boundary?.undoCount>0&&view&&root.QuadludCoachSession?.returnedCheckpoint?.(boundary,view))return true;
       cache.invalidate();
       return false;
     }
     return Object.freeze({
-      start(view,boundary){return eligible(boundary)?cache.start(view):null;},
-      read(ticket,view,boundary){return eligible(boundary)?cache.read(ticket,view):null;},
+      start(view,boundary){return eligible(boundary,view)?cache.start(view):null;},
+      read(ticket,view,boundary){return eligible(boundary,view)?cache.read(ticket,view):null;},
       invalidate:cache.invalidate
     });
   }

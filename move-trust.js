@@ -773,7 +773,8 @@
         if(typeof current!=='undefined'&&current&&!current.training&&!current.completed&&
            (typeof paused==='undefined'||!paused)){
           const b=currentBoundary();
-          if(!b.valid||b.undoCount>0)return consultUnverified(current);
+          if(!b.valid||(b.undoCount>0&&!(current.game==='tango'&&root.QuadludCoachSession?.returnedCheckpoint?.(b))))
+            return consultUnverified(current);
         }
         return previous.apply(this,args)
       };
@@ -781,5 +782,5 @@
     }
     return installed||root.applyAuditResult?.__quadludE1MoveTrust===true
   }
-  return Object.freeze({VERSION,SCHEMA,STATUS,GUIDED_ACTION_TYPES,isCanonicalQualification,cursorQualifications,qualificationForNode,classifyAttempt,trustBoundary,currentBoundary,trustReturnMessage,revokeReturn,clearExplanation,consumeExplanation,installBrowserBridge})
+  return Object.freeze({VERSION,SCHEMA,STATUS,GUIDED_ACTION_TYPES,isCanonicalQualification,guidedShape,cursorQualifications,qualificationForNode,classifyAttempt,trustBoundary,currentBoundary,trustReturnMessage,revokeReturn,clearExplanation,consumeExplanation,installBrowserBridge})
 });
