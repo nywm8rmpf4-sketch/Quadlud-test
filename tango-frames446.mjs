@@ -508,12 +508,15 @@ function frames(body,m,parent,ref){
  return clone(rows);
 }
 
-export function present(pose){
+export function present(pose,recordLegacy){
  const {certificate,event,parent,mark,trace}=verifiedPose(pose);
  const matches=globalThis.QuadludTangoPatternExplainer.forReplay(parent,...event.move);
  const body=causal(certificate);
  const replay=trace?{...body,checked:trace}:body;
- const rows=explainRelations(replay,repel(frames(replay,event,parent.state,mark.ref),body,parent,matches));
+ const base=repel(frames(replay,event,parent.state,mark.ref),body,parent,matches);
+ // BIND1 used these exact stages. Retain only their kinds during validation.
+ recordLegacy?.(base.map(row=>row.pedagogyStageKind));
+ const rows=explainRelations(replay,base);
  // ADR-014: derive from the parent, render the same real move throughout.
  // Trial marks belong only to the overlay. Never write them to a snapshot.
  if(rows.length>1){

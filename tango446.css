@@ -99,3 +99,9 @@
   min-width:0;
  }
 }
+
+/* Do not ellipsize the refusal on a narrow game screen. */
+body:has(#tboard) #toast{white-space:normal;overflow-wrap:anywhere;text-align:center}
+
+/* Keep the restore notification clear of the restart actions. */
+body:has(#modal.tutor-restart) #toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}

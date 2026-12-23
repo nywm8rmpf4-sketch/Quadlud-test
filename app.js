@@ -264,7 +264,7 @@ function createReader(owner){
   const givens=root.state.flat().flatMap((value,i)=>value===-1?[]:[i]);
   check(equal(givens,[...work.givens].sort((a,b)=>a-b)),'givens');
   if(resume)check(resume.binding?.packet,'Missing bookmark identity');
-  const [{load},{present}]=await Promise.all([import('./tango-tutor446.mjs'),import('./tango-frames446.mjs?v=rel2')]);
+  const [{load},{present}]=await Promise.all([import('./tango-tutor446.mjs'),import('./tango-frames446.mjs?v=rel4')]);
   runtime??=await load();
   const run=await runtime.open(c.generationStats.poolEntryId,root,resume?resume.binding?.packet:null);
   return s=>{check(equal(root,identity(s.work)),'changed root');prepared.set(s,{run,present})}
@@ -300,7 +300,7 @@ function createReader(owner){
   check(equal(identity(s.work),a.expected)&&!s.work.tangoDerivedRelations.length,'parent');
   const pose=run.pose(at+1),ref=pose.mark.ref;
   check(equal(pose.parent,a.expected),'proof parent');
-  const rows=present(pose);
+  const rows=present(pose,a.restoring?kinds=>{a.legacyKinds=kinds}:undefined);
   if(rows.length===1){
    const body=pose.certificate,g=body.graph;
    rows[0].grounds=body.display?.premises||body.proof?.premises||g?.nodes[g.result]?.refs?.map(r=>r.claim)||[];
@@ -325,9 +325,17 @@ function createReader(owner){
    check(mark&&mark.attempt===a.attempt&&mark.cursor===a.cursor&&mark.grid===a.id&&
      mark.start===resume.atStart&&equal(mark.nav,resume.navigation),'foreign resume');
    a.restoring=true;
-   try{check(load()&&!s.stalled&&equal(stamp(s),mark),'inexact resume')}
-   finally{a.restoring=false}
-   return true;
+   try{
+    check(load()&&!s.stalled,'unreadable resume');
+    const exact=stamp(s);
+    if(equal(exact,mark))return true;
+    const index=exact.nav.proofStepIndex;
+    check(!exact.start&&exact.projection==='446-rel2'&&Number.isInteger(index)&&
+      typeof a.legacyKinds?.[index]==='string'&&
+      equal({...exact,projection:'446-de3',kind:a.legacyKinds[index]},mark),'inexact resume');
+    return 'legacy-projection';
+   }
+   finally{a.restoring=false;delete a.legacyKinds}
   });
  }
 
@@ -597,7 +605,16 @@ function haptic(ms=12){WebPlatform.haptics.vibrate(ms)}
 function setBusy(on,label=null){label=label||tr('generating');document.body.classList.toggle('busy',!!on);document.body.setAttribute('aria-busy',String(!!on));let x=$('#busyOverlay');if(x){x.hidden=!on;x.setAttribute('aria-busy',String(!!on));let s=x.querySelector('span');if(s)s.textContent=label}}
 function pressFeedback(el){if(!el)return;el.addEventListener('pointerdown',()=>el.classList.add('pressed'),{passive:true});for(let ev of ['pointerup','pointercancel','pointerleave'])el.addEventListener(ev,()=>el.classList.remove('pressed'),{passive:true})}
 
-function showToast(t){toast.textContent=t;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),1400)}
+let toastTimer;
+function showToast(t){
+  clearTimeout(toastTimer);
+  toast.textContent=t;
+  toast.classList.add('show');
+  toastTimer=setTimeout(()=>{
+    toastTimer=undefined;
+    toast.classList.remove('show');
+  },1400);
+}
 
 function closeHintNotice(){globalThis.QuadludMoveTrust?.revokeReturn?.();globalThis.QuadludMobileCoachUi?.withdraw?.();let n=$('#hintNotice');if(n)n.remove()}
 function clampHintPosition(n,left,top){
@@ -1712,7 +1729,7 @@ function walkthroughSanitizeResumeForCurrent(){
 function privateRefusal(){
  return lang()==='fr'?'Étape indisponible. Votre progression reste inchangée.':'Step unavailable. Your progress is unchanged.';
 }
-function walkthroughPersistResume(){
+function walkthroughPersistResume(requireWrite=false){
   let s=walkthroughSession,api=walkthroughNavigationApi(),anchor=walkthroughResumeAnchor();if(!current||!s||!anchor||s.independentStart)return false;
   let atStart=!!s.atStart||s.index===0,nav=atStart?api.definePedagogyNavigation({logicalMoveIndex:0,proofStepIndex:0}):s.navigation;
   if(!api?.isPedagogyNavigation?.(nav))return false;
@@ -1722,7 +1739,9 @@ function walkthroughPersistResume(){
     try{binding=privateTutor.stamp(s)}
     catch{ s.stalled=true;return false }
   }
-  current.walkthroughResume={schema:1,game:current.game,anchor,atStart,navigation:JSON.parse(JSON.stringify(nav)),...(binding?{binding}:{})};saveCurrent();return true
+  current.walkthroughResume={schema:1,game:current.game,anchor,atStart,navigation:JSON.parse(JSON.stringify(nav)),...(binding?{binding}:{})};
+  const saved=saveCurrent();
+  return !requireWrite||saved===true
 }
 function walkthroughRestoreResume(resume){
   let s=walkthroughSession,api=walkthroughNavigationApi();if(!s||!resume||!api?.isPedagogyNavigation?.(resume.navigation))return false;if(resume.atStart)return walkthroughSetStart();
@@ -1850,6 +1869,23 @@ function renderWalkthrough(options={}){
   let pp=$('#walkthroughProofPrev'),pn=$('#walkthroughProofNext');if(pp)pp.onclick=()=>walkthroughNavigateProof(-1);if(pn)pn.onclick=()=>walkthroughNavigateProof(1);app.querySelectorAll('button').forEach(pressFeedback);walkthroughPersistResume();if(options.focusSelector)a11yRestoreFocus(options.focusSelector,options.focusFallback);if(options.announceNavigation)a11yAnnounce(walkthroughA11yAnnouncement(options.announceNavigation))
 }
 
+function confirmTutorRestart(language){
+  const fr=language==='fr';
+  return new Promise(resolve=>{
+    confirmActionModal(fr?'Ancien repère du Tuteur':'Previous Tutor bookmark',
+      fr?'<p>Cette étape a changé. Repartir du début remplacera uniquement le repère du Tuteur. Votre partie restera inchangée.</p>':
+         '<p>This step has changed. Starting over will replace only the Tutor bookmark. Your game will stay unchanged.</p>',
+      fr?'Reprendre le Tuteur depuis le début':'Start the Tutor from the beginning',()=>resolve(true));
+    const dialog=$('#modal');
+    dialog.classList.add('tutor-restart');
+    dialog.querySelector('#modalConfirm').classList.replace('danger','primary');
+    // Cancel, Escape, backdrop and replacement all remove the dialog.
+    const observer=new MutationObserver(()=>{
+      if(!dialog.isConnected){observer.disconnect();resolve(false)}
+    });
+    observer.observe(document.body,{childList:true});
+  });
+}
 async function openWalkthrough(options){
   const requested=current?.game==='tango';
   if(!requested)globalThis.QuadludMobileCoachUi?.withdraw?.();
@@ -1875,24 +1911,44 @@ async function openWalkthrough(options){
       if(!globalThis.QuadludTangoPrecomputedPoolRuntime.ids(owner.diff).includes(owner.generationStats?.poolEntryId))throw new Error('Unavailable');
       bind=await privateTutor.prepare(owner,work,resume);
     }catch{showToast(privateRefusal());return false}
-    if(current!==owner||owner.attemptId!==attempt||history!==owner.moveHistory||history?.cursor!==cursor||
-       owner.generationStats?.poolEntryId!==grid||source!==history?.nodes?.h0?.snapshot||JSON.stringify(source)!==snapshot||
-       !start&&JSON.stringify(walkthroughStoredResume())!==JSON.stringify(resume)||
-       key!==historySnapshotKey()||lang()!==language||walkthroughSession||start&&!start())return false;
-    const elapsed=timerSeconds(),wasPaused=paused;
-  walkthroughSession={schema:3,base:work,work,initial:walkthroughSnapshot(work),moves:[],pedagogyNavigationByMove:[],index:0,atStart:true,navigation:walkthroughNavigationApi().definePedagogyNavigation({logicalMoveIndex:0,proofStepIndex:0}),done:false,stalled:false,elapsed,wasPaused};
-    walkthroughSession.privatePlan=true;
-    bind(walkthroughSession);
-    if(start)walkthroughSession.independentStart=true;
-    let admitted=false;
-    try{
-     admitted=!!gamePedagogy(work.game).walkthrough.initialize(walkthroughSession)&&
-      (!resume||privateTutor.restore(walkthroughSession,resume,()=>walkthroughRestoreResume(resume)));
-    }finally{if(!admitted)walkthroughSession=null}
-    if(!admitted){showToast(privateRefusal());return false;}
+    const valid=()=>current===owner&&owner.attemptId===attempt&&history===owner.moveHistory&&history?.cursor===cursor&&
+      owner.generationStats?.poolEntryId===grid&&source===history?.nodes?.h0?.snapshot&&JSON.stringify(source)===snapshot&&
+      (start||JSON.stringify(walkthroughStoredResume())===JSON.stringify(resume))&&
+      key===historySnapshotKey()&&lang()===language&&!walkthroughSession;
+    if(!valid()||start&&!start())return false;
+    function admit(restart){
+      let ok=false;
+      try{
+        walkthroughSession={schema:3,base:work,work,initial:walkthroughSnapshot(work),moves:[],pedagogyNavigationByMove:[],index:0,atStart:true,navigation:walkthroughNavigationApi().definePedagogyNavigation({logicalMoveIndex:0,proofStepIndex:0}),done:false,stalled:false,elapsed:timerSeconds(),wasPaused:paused,privatePlan:true};
+        bind(walkthroughSession);
+        if(start)walkthroughSession.independentStart=true;
+        if(!gamePedagogy(work.game).walkthrough.initialize(walkthroughSession))return false;
+        if(resume&&!restart){
+          const result=privateTutor.restore(walkthroughSession,resume,()=>walkthroughRestoreResume(resume));
+          if(result!==true)return result;
+        }
+        if(restart&&!walkthroughPersistResume(true))return false;
+        ok=true;return true;
+      }catch{return false}
+      finally{if(!ok)walkthroughSession=null}
+    }
+    const result=admit(false),restart=result==='legacy-projection';
+    if(restart){
+      const trigger=$('#walkthroughBtn'),original=owner.walkthroughResume;
+      const context=()=>JSON.stringify([owner.game,owner.diff,owner.n,owner.edges,[...owner.givens],owner.state,owner.notes,owner.tangoDerivedRelations,owner.coachUsage,owner.errorCoachUsage,owner.credits,history,owner.hintUsed,owner.walkthroughUsed,owner.completed,owner.training,owner.walkthroughResume]);
+      const before=context();
+      if(!trigger||$('#modal')||!await confirmTutorRestart(language))return false;
+      if(!valid()||$('#walkthroughBtn')!==trigger||$('#modal')||owner.walkthroughResume!==original||context()!==before)return false;
+      // Reuse the verified read-only plan with fresh work. bind checks root identity.
+      work=walkthroughVisibleClone(owner,walkthroughRootSnapshot());
+      if(!work||!admit(true)){
+        owner.walkthroughResume=original;showToast(privateRefusal());return false;
+      }
+    }else if(!result){showToast(privateRefusal());return false}
     globalThis.QuadludMobileCoachUi?.withdraw?.();
     globalThis.QuadludCoachSession?.dismissPreparation?.();
-    closeHintNotice();stopTimer(true);current.walkthroughUsed=true;markHintUsed();updateScoreFlags();saveCurrent();
+    closeHintNotice();stopTimer(true);
+    if(!restart){current.walkthroughUsed=true;markHintUsed();updateScoreFlags();saveCurrent()}
   }else{
   closeHintNotice();
   let elapsed=timerSeconds(),wasPaused=paused;stopTimer(true);current.walkthroughUsed=true;markHintUsed();updateScoreFlags();saveCurrent();
@@ -2265,7 +2321,7 @@ function finish(t,outcome='solved'){
   let snapshot=current?{...current}:null;clearSaved();renderTimer(true);status(`${t} — ${fmt(elapsedBase)}`,true);updatePauseButton();
   if(outcome==='solved'&&snapshot){AudioEvents.emit('VICTORY');victoryAnimationFrame=requestAnimationFrame(()=>{victoryAnimationFrame=null;celebrateBoard(snapshot.game);victoryOverlayTimer=setTimeout(()=>{victoryOverlayTimer=null;victoryOverlay(snapshot,total)},2100)})}
 }
-WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel2').catch(()=>{}));
+WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel4').catch(()=>{}));
 discardLegacyPersistence();AudioEvents.sync();applyPrefs();document.addEventListener('pointerdown',()=>AudioEvents.unlock(),{once:true,capture:true});document.addEventListener('keydown',()=>AudioEvents.unlock(),{once:true,capture:true});try{window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(prefs().theme==='auto')applyPrefs()})}catch(_){}initialView();
 
 
