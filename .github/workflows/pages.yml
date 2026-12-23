@@ -84,7 +84,7 @@ jobs:
           # Current-release gate only. Historical/exported suites remain in the
           # repository for targeted regression work but do not automatically
           # block a newer release because of stale release-identity assertions.
-          node tests/v321-bind1-architecture.test.js
+          node tests/v321-rel2-architecture.test.js
           node tests/data-serialization.test.js
           node tests/sound-audio-service.test.js
           node tests/precompute-16-contract.test.js
@@ -134,7 +134,7 @@ jobs:
           if not base.endswith('/'):
               base += '/'
           expected = json.load(open('build-info.json', encoding='utf-8'))
-          assert (expected['version'], expected['channel'], expected['candidate']) == ('3.2.1','Quadlud-test','BIND1')
+          assert (expected['version'], expected['channel'], expected['candidate']) == ('3.2.1','Quadlud-test','REL2')
           last_error = None
           for _ in range(20):
               try:
@@ -169,7 +169,7 @@ jobs:
               assert expected['version'] in identity, identity
               assert expected['candidate'] in identity, identity
               assert 'candidate' in identity, identity
-              assert identity == '3.2.1 · BIND1 · candidate', identity
+              assert identity == '3.2.1 · REL2 · candidate', identity
               assert page.locator('#testBuildId').is_visible()
               assert page.locator('#homeBtn').count() == 1
               assert not errors, errors
@@ -266,7 +266,7 @@ jobs:
           if not base.endswith('/'):
               base += '/'
           expected = json.load(open('build-info.json', encoding='utf-8'))
-          assert (expected['version'], expected['channel'], expected['candidate']) == ('3.2.1','Quadlud-test','BIND1')
+          assert (expected['version'], expected['channel'], expected['candidate']) == ('3.2.1','Quadlud-test','REL2')
           last_error = None
           for _ in range(20):
               try:
@@ -301,7 +301,7 @@ jobs:
               assert expected['version'] in identity, identity
               assert expected['candidate'] in identity, identity
               assert 'candidate' in identity, identity
-              assert identity == '3.2.1 · BIND1 · candidate', identity
+              assert identity == '3.2.1 · REL2 · candidate', identity
               assert page.locator('#testBuildId').is_visible()
               assert page.locator('#homeBtn').count() == 1
               assert not errors, errors

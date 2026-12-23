@@ -264,7 +264,7 @@ function createReader(owner){
   const givens=root.state.flat().flatMap((value,i)=>value===-1?[]:[i]);
   check(equal(givens,[...work.givens].sort((a,b)=>a-b)),'givens');
   if(resume)check(resume.binding?.packet,'Missing bookmark identity');
-  const [{load},{present}]=await Promise.all([import('./tango-tutor446.mjs'),import('./tango-frames446.mjs')]);
+  const [{load},{present}]=await Promise.all([import('./tango-tutor446.mjs'),import('./tango-frames446.mjs?v=rel2')]);
   runtime??=await load();
   const run=await runtime.open(c.generationStats.poolEntryId,root,resume?resume.binding?.packet:null);
   return s=>{check(equal(root,identity(s.work)),'changed root');prepared.set(s,{run,present})}
@@ -317,7 +317,7 @@ function createReader(owner){
   check(a&&a.current===owner()&&a.attempt===a.current.attemptId&&a.history===a.current.moveHistory&&a.cursor===a.history.cursor,'owner');
   if(!s.atStart)check(m&&equal(s.navigation,s.pedagogyNavigationByMove[s.index-1]),'view cursor');
   return {attempt:a.attempt,cursor:a.cursor,grid:a.id,packet:a.run.stamp(s.atStart?0:s.navigation.logicalMoveIndex+1),
-    projection:'446-de3',start:s.atStart,nav:clone(s.navigation),ref:m?.certificate??null,kind:m?.pedagogyStageKind??null};
+    projection:m?.projectionVersion||'446-de3',start:s.atStart,nav:clone(s.navigation),ref:m?.certificate??null,kind:m?.pedagogyStageKind??null};
  }
  function restore(s,resume,load){
   return guarded(s,()=>{
@@ -1791,6 +1791,27 @@ function walkthroughExplanationHtml(index){
     const text=document.createElement('p');
     text.textContent=note;
     panel.append(text);
+    const link=frame.relationProof,unit=link?.details||frame.domainView;
+    if(unit){
+      const axis=unit.family==='row'?1:0;
+      const focus=link?[link.output.a[axis],link.output.b[axis]]:[frame.action.cell[axis]];
+      const labels=Array.from({length:6},(_,i)=>String.fromCharCode(65+(axis?unit.id:i))+((axis?i:unit.id)+1));
+      const table=document.createElement('table');
+      table.className='proof-patterns';
+      table.setAttribute('aria-label',language==='fr'?'Configurations possibles':'Possible patterns');
+      for(const [r,word] of [labels,...unit.domains].entries()){
+        const row=table.insertRow();
+        word.forEach((v,i)=>{
+          const cell=document.createElement(r?'td':'th');
+          if(!r)cell.scope='col';
+          cell.textContent=r?(v?'☀':'☾'):v;
+          if(r)cell.setAttribute('aria-label',language==='fr'?(v?'soleil':'lune'):(v?'sun':'moon'));
+          if(focus.includes(i))cell.className='proof-key';
+          row.append(cell);
+        });
+      }
+      panel.append(table);
+    }
     return panel.outerHTML;
   }
   let m=s.moves[index-1],p=m?.presentation;
@@ -2244,7 +2265,7 @@ function finish(t,outcome='solved'){
   let snapshot=current?{...current}:null;clearSaved();renderTimer(true);status(`${t} — ${fmt(elapsedBase)}`,true);updatePauseButton();
   if(outcome==='solved'&&snapshot){AudioEvents.emit('VICTORY');victoryAnimationFrame=requestAnimationFrame(()=>{victoryAnimationFrame=null;celebrateBoard(snapshot.game);victoryOverlayTimer=setTimeout(()=>{victoryOverlayTimer=null;victoryOverlay(snapshot,total)},2100)})}
 }
-WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-bind1').catch(()=>{}));
+WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel2').catch(()=>{}));
 discardLegacyPersistence();AudioEvents.sync();applyPrefs();document.addEventListener('pointerdown',()=>AudioEvents.unlock(),{once:true,capture:true});document.addEventListener('keydown',()=>AudioEvents.unlock(),{once:true,capture:true});try{window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(prefs().theme==='auto')applyPrefs()})}catch(_){}initialView();
 
 
@@ -2287,7 +2308,7 @@ function paintTrial(){
  const s=walkthroughSession,board=document.querySelector('.walkthrough-board');
  if(!s?.privatePlan||s.atStart||!s.index||!board||board.dataset.trialPaint)return;
  const f=s.moves[s.index-1],active=f.scopeState==='active',cells=[...board.children];
- if(cells.length!==36||f.pedagogyStageKind==='close')return;
+ if(cells.length!==36)return;
  board.dataset.trialPaint='1';
  const at=([r,c])=>6*r+c;
  const mark=(i,role)=>{
@@ -2302,13 +2323,60 @@ function paintTrial(){
  const en=lang()==='en';
  function ghost(i,v,kind,label){
   const c=cells[i];
-  if(!c||c.dataset.trial||![0,1].includes(v)||f.snapshot.state[Math.floor(i/6)][i%6]!==-1)return;
+  if(!c||c.dataset.trial||![0,1].includes(v))return;
+  if(f.snapshot.state[Math.floor(i/6)][i%6]!==-1){
+   if(kind!=='assume'||!f.proofMove||at(f.proofMove)!==i||f.snapshot.state[Math.floor(i/6)][i%6]!==1-v)return;
+   const badge=document.createElement('span');
+   badge.className='trial-counter';
+   badge.setAttribute('aria-hidden','true');
+   badge.textContent='H'+(v?'☀':'☾');
+   c.dataset.trial='assume';
+   c.append(badge);
+   c.setAttribute('aria-label',c.getAttribute('aria-label')+(en?' · temporary assumption ':' · hypothèse temporaire ')+(v?(en?'sun':'soleil'):(en?'moon':'lune')));
+   return;
+  }
   c.dataset.trial=kind;
   const symbol=document.createElement('span'),tag=document.createElement('span');
   symbol.className='trial-piece';symbol.textContent=v?'☀':'☾';
   tag.className='trial-mark';tag.textContent=label;
   c.append(symbol,tag);
-  c.setAttribute('aria-label',c.dataset.coordinate+' · '+label+' '+(v?(en?'sun':'soleil'):(en?'moon':'lune')));
+  c.setAttribute('aria-label',(c.getAttribute('aria-label')||c.dataset.coordinate)+' · '+label+' '+(v?(en?'sun':'soleil'):(en?'moon':'lune')));
+ }
+ // Explanatory annotations live on this rendered board only. No play edges.
+  if(f.proofMove){
+   const move=cells[at(f.proofMove)];
+   move.dataset.proofMove='1';
+   const badge=document.createElement('span');
+   badge.className='walkthrough-chain-badge';badge.setAttribute('aria-hidden','true');
+   badge.textContent='⋯';move.append(badge);
+   move.setAttribute('aria-label',move.getAttribute('aria-label')+(en?' · move being explained':' · coup expliqué'));
+  }
+ if(f.pedagogyStageKind==='close')return;
+ if(f.relationProof){
+  const r=f.relationProof;
+  facts(r.inputs,'context');
+  if(r.rule==='composition'){
+   [r.inputs[0].a,...r.inputs.map(h=>h.b)].forEach((coord,j)=>{
+    const c=cells[at(coord)],seq=document.createElement('span');
+    seq.className='proof-sequence';seq.textContent=String(j+1);
+    seq.setAttribute('aria-hidden','true');c.append(seq);
+    c.setAttribute('aria-label',c.getAttribute('aria-label')+(en?' · path position ':' · position dans la chaîne ')+(j+1));
+   });
+  }
+  for(const {a,b,parity} of r.outputs||[r.output]){
+   for(const [here,other] of [[a,b],[b,a]]){
+    const c=cells[at(here)];
+    c.dataset.linkEnd='1';
+    const label=(parity?'≠':'=')+String.fromCharCode(65+other[0])+(other[1]+1);
+    c.setAttribute('aria-label',c.getAttribute('aria-label')+' · '+label);
+    if(!c.querySelector('.proof-link')){
+     const chip=document.createElement('span');
+     chip.className='proof-link';chip.textContent=label;chip.setAttribute('aria-hidden','true');c.append(chip);
+    }
+   }
+  }
+  if(!active)return;
+  board.dataset.proofScope=r.binding.conditional?'conditional':'printed';
  }
  for(const c of f.area||[])mark(at(c),'context');
  if(f.action){

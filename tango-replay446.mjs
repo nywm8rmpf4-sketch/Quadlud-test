@@ -1873,7 +1873,10 @@ async function readGraph(body,work,id,at,move){
  eq(after.state[r][c],-1);after.state[r][c]=value;
  eq(body.causes,causes(graph,trace),'incomplete causes');
  const inner=body.causes.order.flatMap(key=>graph.nodes[key].conclusions.filter(t=>t.type==='VALUE').map(t=>[idx(t.cell),t.value]));
- return {graph:true,material:body.causes,count:trace.length,action,after,trace:{inner}};
+ // Retain the existing public unit witnesses for presentation, never the trial board.
+ const supports=trace.filter(t=>graph.nodes[t.key]?.phase==='before')
+  .map(({key,rule,name,unit,domain})=>({key,rule,name,unit,domain}));
+ return {graph:true,material:body.causes,count:trace.length,action,after,trace:{inner},supports};
 }
 
 function multi(d){return d?.rule==='BALANCE_QUOTA'&&d.conclusions.length>1}
@@ -1944,6 +1947,7 @@ async function replay(input,{format,id,tree:revision,certs,actions}){
    }else if(body.format==='scoped-graph/1'){
     const checked=await readGraph(body,work,id,at,move);
     queue=[checked.action];closed=checked;
+    traces.set(ref,checked.supports);
    }else if(body.format==='scope/1'){
     const expected={id,at,action:move,policy:'tango-human-proof-minimal-v4',version:2};
     const verified=readScope(JSON.stringify(body),work,expected);

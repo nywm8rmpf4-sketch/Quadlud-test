@@ -1,6 +1,6 @@
 // QUADLUD · Copyright © 2026 Serge Benoliel. Private candidate.
 import {catalog} from './tango-index446.mjs';
-import {reader,digest} from './tango-replay446.mjs';
+import {reader,digest} from './tango-replay446.mjs?v=rel1';
 // Private snapshot from successful replay. Reject foreign or edited presentation input.
 const issued=new WeakMap();
 export function verifiedPose(pose){

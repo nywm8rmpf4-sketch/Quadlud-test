@@ -512,7 +512,20 @@ export function present(pose){
  const {certificate,event,parent,mark,trace}=verifiedPose(pose);
  const matches=globalThis.QuadludTangoPatternExplainer.forReplay(parent,...event.move);
  const body=causal(certificate);
- return repel(frames(trace?{...body,checked:trace}:body,event,parent.state,mark.ref),body,parent,matches);
+ const replay=trace?{...body,checked:trace}:body;
+ const rows=explainRelations(replay,repel(frames(replay,event,parent.state,mark.ref),body,parent,matches));
+ // ADR-014: derive from the parent, render the same real move throughout.
+ // Trial marks belong only to the overlay. Never write them to a snapshot.
+ if(rows.length>1){
+  const end=rows.at(-1);
+  check(equal([end.action.cell,end.action.value],event.move),'unbound move');
+  for(const row of rows){
+   row.snapshot=clone(end.snapshot);
+   row.proofMove=clone(end.action.cell);
+   row.projectionVersion='446-rel2';
+  }
+ }
+ return rows;
 }
 // Same conservative benefit rule as the compact classic display. Retain
 // hypotheses, siblings and visible one-step proofs. Replace a derived edge
@@ -553,4 +566,182 @@ function repel(rows,b,p,matches){
   stage('rule',`Le signe = impose le même symbole en ${B} et ${C}. Trois symboles identiques à la suite sont interdits.`,`The = sign requires matching symbols at ${B} and ${C}. Three identical symbols in a row are forbidden.`),
   stage('why',`Avec ${x?'le soleil':'la lune'} en ${A}, répéter ce symbole dans la paire donnerait trois ${x?'soleils':'lunes'} à la suite.`,`With a ${x?'sun':'moon'} at ${A}, repeating that symbol in the pair would give three ${x?'suns':'moons'} in a row.`),
   {...a,patternId,grounds:clone(d.premises)}];
+}
+
+// ADR-014: an explanation is a view of one move. Only the last row acts.
+// Work backwards from the selected consumer, never from the played value.
+// A graph capture indexes scoped facts; a flat certificate indexes ordered hops.
+function explainRelations(body,rows){
+ const g=body.graph,leaf=body.display||g?.nodes[g.result];
+ const scoped=body.format==='scoped-graph/1';
+ if(!leaf||(!scoped&&rows.length!==1))return rows;
+ const first=rows[0],base=(g||body).parent,steps=[],done=new Set();
+ const used=new Set();
+ const nodes=g?g.nodes:Object.fromEntries(body.chain.map(n=>[n.id,n]));
+ const premises=n=>n.premises||n.refs.map(x=>x.claim);
+ const index=([r,c])=>6*r+c;
+ const name=([r,c])=>String.fromCharCode(65+r)+(c+1);
+ const parity=p=>p.parity??(p.relation==='SAME'?0:1);
+ const edge=p=>name(p.a)+(parity(p)?' ≠ ':' = ')+name(p.b);
+ const tag=p=>[Math.min(index(p.a),index(p.b)),Math.max(index(p.a),index(p.b)),parity(p)].join('/');
+ const pair=p=>({a:p.a,b:p.b,parity:parity(p)});
+ const fact=(p,fr)=>p.cell?name(p.cell)+' = '+(p.value?(fr?'soleil':'sun'):(fr?'lune':'moon')):edge(p);
+ const unit=(e,fr)=>e.family==='row'?(fr?'Ligne ':'Row ')+String.fromCharCode(65+e.id):(fr?'Colonne ':'Column ')+(e.id+1);
+ function link(n,j,trial=null){
+  const p=premises(n)[j];
+  if(p.kind==='VALUE'){
+   check(!p.hypothesis&&base.state[p.cell[0]][p.cell[1]]===p.value,'non-public value');
+   return;
+  }
+  check(p.kind==='RELATION'&&!p.hypothesis,'non-public link');
+  const hops=g?g.captures[n.refs[j].ref].path.map(k=>{
+   const {f,origin}=g.facts[k];return {...f,key:origin};
+  }):body.captures[p.captureId].path.map(h=>({...h,key:h.deductionId}));
+  let at=p.a,xor=0;
+  const path=[];
+  for(const h of hops){
+   const to=equal(at,h.a)?h.b:equal(at,h.b)?h.a:null;
+   check(to&&[0,1].includes(h.parity),'broken link');
+   if(h.explicit){
+    check(base.edges.some(([r,c,d,s])=>tag({a:[r,c],b:[r+(d==='d'),c+(d==='r')],parity:+(s!=='=')})===tag(h)),'unprinted');
+   }else{
+    const producer=nodes[h.key];
+    const inside=producer?.phase==='assumed';
+    check(producer&&(!g||(inside?trial?.seen.has(h.key):producer.phase==='before')&&producer.order<n.order)&&
+     producer.conclusions.some(v=>v.type==='RELATION'&&tag(v)===tag(h)),'missing link producer');
+    if(!inside)prove(producer,h,h.key);
+   }
+   path.push({a:at,b:to,parity:h.parity});at=to;xor^=h.parity;
+  }
+  check(path.length&&equal(at,p.b)&&xor===parity(p),'wrong composition');
+  if(path.length<2||(!trial&&done.has('path:'+tag(p))))return;
+  if(!trial)done.add('path:'+tag(p));
+  const flips=path.reduce((a,v)=>a+v.parity,0);
+  add('composition',path,p,null,fr=>{
+   const why=fr?(xor?'On change de symbole un nombre impair de fois':'On change de symbole un nombre pair de fois'):
+    (xor?'The symbol flips an odd number of times':'The symbol flips an even number of times');
+   const effect=fr?(xor?'les extrémités sont opposées':'les extrémités sont identiques'):
+    (xor?'the ends differ':'the ends match');
+   const prefix=!trial?'':trial.mixed?(fr?'Sous cette hypothèse · ':'Under this assumption · '):(fr?'Liens imprimés · ':'Printed links · ');
+   return prefix+path.map(edge).join(', ')+'. '+why+' ('+flips+'), '+(fr?'donc ':'so ')+effect+'. '+edge(p)+'.';
+  });
+  if(trial){
+   const row=steps.pop();
+   row.scopeState='active';
+   row.projection=clone(first.projection);
+   row.relationProof.binding={consumer:trial.key,reference:j,origins:hops.map(h=>h.key),conditional:trial.mixed};
+   trial.before.push(row);
+  }
+ }
+ function add(rule,ps,h,details,caption){
+  steps.push({certificate:first.certificate,scopeState:'public',pedagogyStageKind:'reasoning',
+   beforeSnapshot:first.beforeSnapshot,snapshot:first.snapshot,
+   relationProof:{rule,inputs:ps.map(p=>p.cell?{cell:p.cell,value:p.value}:pair(p)),output:pair(h),details},
+   caption:{fr:caption(true),en:caption(false)}});
+ }
+ function producerDetails(n,h,key,ps){
+  if(n.explanationData||n.details)return n.explanationData||n.details;
+  const row=body.checked.find(v=>v.key===key);
+  check((scoped||body.format==='component/1')&&row.rule===n.rule,'unbound trace');
+  const [family,id]=(row.unit||row.name).split(':');
+  const target=[h.a,h.b].find(c=>!ps.some(p=>equal(p.a,c)||equal(p.b,c)));
+  return {family,id:Number(id),target,domains:row.domain?.map(w=>Array.from(w,Number))};
+ }
+ function prove(n,h,key){
+  used.add(key);
+  const triple=n.rule==='TRIPLE_CONSTRAINT';
+  const id=key+':'+(triple?'pair':tag(h));
+  if(done.has(id))return;
+  const ps=premises(n),e=producerDetails(n,h,key,ps);
+  ps.forEach((_,j)=>link(n,j));
+  done.add(id);
+  const domain=n.rule==='LINE_DOMAIN_SUPPORT';
+  if(triple)check(e.target&&n.conclusions.length===2&&n.conclusions.every(o=>o.type==='RELATION'&&o.parity===1),'triple outputs');
+  if(domain){
+   const axis=e.family==='row'?1:0;
+   check(e.domains.length&&e.domains.every(w=>(w[h.a[axis]]^w[h.b[axis]])===h.parity),'unproved relation');
+  }
+  // One triple proves opposition to both members. Explain the pair once.
+  add(n.rule,ps,h,domain?{family:e.family,id:e.id,domains:e.domains}:null,fr=>{
+   const given=ps.map(p=>fact(p,fr)).join(', '),result=edge(h)+'.';
+   const prefix=unit(e,fr)+' · '+given+'. ';
+   if(n.rule==='TRIPLE_CONSTRAINT')
+    return prefix+(fr?'Pour éviter trois symboles identiques de suite, ':'To avoid three identical symbols in a row, ')+name(e.target)+(fr?' doit être à l’opposé de la paire. Donc ':' must be opposite to the pair. So ')+n.conclusions.map(edge).join(', ')+'.';
+   if(n.rule==='BALANCE_RELATION')
+    return prefix+(fr?'Avec deux soleils et deux lunes déjà placés, il reste un de chaque. Donc ':'Two suns and two moons are in place. One of each remains. So ')+result;
+   check(domain,'unsupported relation rule');
+   const cells=Array.from({length:6},(_,i)=>e.family==='row'?[e.id,i]:[i,e.id]);
+   const same=(a,b)=>ps.some(p=>p.a&&tag(p)===tag({a:cells[a],b:cells[b],parity:0}));
+   const opp=(a,b)=>ps.some(p=>p.a&&tag(p)===tag({a:cells[a],b:cells[b],parity:1}));
+   const c=i=>name(cells[i]);
+   // Two balanced pairs leave exactly one of each symbol for the ends.
+   if(tag(h)===tag({a:cells[0],b:cells[5],parity:1})&&same(2,3))
+    return prefix+c(1)+(fr?' et ':' and ')+c(4)+(fr?' doivent être à l’opposé de la paire centrale pour éviter un triple. Au milieu, deux soleils et deux lunes. Il reste un de chaque aux extrémités. Donc ':' must be opposite to the middle pair to prevent triples. The middle four contain two suns and two moons. One of each remains at the ends. So ')+result;
+   if(tag(h)===tag({a:cells[0],b:cells[5],parity:1})&&same(0,1)&&opp(1,2)&&opp(3,4))
+    return prefix+(fr?'Les paires ':'The pairs ')+c(1)+'–'+c(2)+(fr?' et ':' and ')+c(3)+'–'+c(4)+(fr?' apportent chacune un soleil et une lune. Il en reste un de chaque. Donc ':' each contribute one sun and one moon. One of each remains. So ')+result;
+   return prefix+(fr?'Avec trois soleils, trois lunes et aucun triple, toutes les possibilités ci-dessous donnent ':'With three suns, three moons and no triples, every pattern below gives ')+result;
+  });
+  if(triple)steps.at(-1).relationProof.outputs=n.conclusions.map(pair);
+ }
+ if(scoped){
+  // Only follow reads of the selected inner causes. Mixed paths become valid
+  // inside the trial only: introduce their public hops, never their result.
+  const required=new Set(body.supportKeys);
+  const insertions=new Map(),seen=new Set();
+  for(const key of body.causes.order){
+   const n=g.nodes[key];
+   n.refs.forEach(({claim,ref},j)=>{
+    if(claim.kind!=='RELATION')return;
+    const path=g.captures[ref].path.map(k=>g.facts[k]);
+    const mixed=path.some(h=>nodes[h.origin]?.phase==='assumed');
+    const printed=path.every(h=>h.origin==='public');
+    // A relation claim may have hypothesis=false even for a mixed path.
+    // Check each producer in the selected causal order, not the claim flag.
+    if(mixed||printed){
+     if(path.length===1)return;
+     if(!insertions.has(key))insertions.set(key,[]);
+     link(n,j,{seen,key,mixed,before:insertions.get(key)});
+    }else link(n,j);
+   });
+   seen.add(key);
+  }
+  // An exclusion may read a public relation directly, without an inner
+  // propagation. Keep its exact endpoints, parity and originating node.
+  const cell=i=>[Math.floor(i/6),i%6];
+  for(const row of body.causes.witness.checks||[]){
+   const events=(row.localCase?.events||[]).map(e=>({key:e.source,a:e.a,b:e.c,xor:e.b}));
+   for(const x of [...(row.conflicts||[]),...events]){
+    if(!required.has(x.key))continue;
+    const h={a:cell(x.a),b:cell(x.b),parity:x.xor};
+    const producer=nodes[x.key];
+    check(producer.phase==='before'&&producer.conclusions.some(c=>c.type==='RELATION'&&tag(c)===tag(h)),'exclusion link');
+    prove(producer,h,x.key);
+   }
+  }
+  check([...required].every(key=>used.has(key)),'missing public support');
+  check(first.hypothesis&&(!required.size||steps.length),'missing assumption');
+  // Keep the original hypothesis, all inner causes and all discharges.
+  // Their public support summary is now detailed just before the trial.
+  if(required.size)for(const language of ['fr','en']){
+   const prefix=first.supports[language].map(s=>s.text).join('. ')+'. ';
+   check(first.caption[language].startsWith(prefix),'unbound support summary');
+   first.caption[language]=first.caption[language].slice(prefix.length);
+  }
+  for(const row of rows)row.relationSummary=true;
+  const ordered=rows.flatMap(row=>[...(insertions.get(row.cause?.key)||[]),row]);
+  check(ordered.length===rows.length+[...insertions.values()].reduce((sum,v)=>sum+v.length,0),'missing consumer');
+  return [...steps.map(step=>clone(step)),...ordered];
+ }
+ const ps=premises(leaf);
+ // Propagation along printed edges already spells out every hop.
+ if(!ps.some(p=>p.kind==='RELATION'&&!p.explicit&&
+   (leaf.rule!=='RELATION_PROPAGATION'||p.dependencies?.length)))return rows;
+ ps.forEach((_,j)=>link(leaf,j));
+ if(!steps.length)return rows;
+ const e=leaf.explanationData||leaf.details;
+ first.relationSummary=true;
+ first.grounds=ps.map(p=>p.cell?{cell:p.cell}:pair(p));
+ if(leaf.rule==='LINE_DOMAIN_SUPPORT')first.domainView={family:e.family,id:e.id,domains:e.domains};
+ for(const step of steps)step.proofMove=first.target;
+ return [...steps.map(step=>clone(step)),first];
 }
