@@ -1,7 +1,7 @@
 from pathlib import Path
 import json, subprocess
 REPO=Path(__file__).resolve().parents[2]
-EXPECTED_TEST_RUNTIME_TREE='3597601f27ad77994d23746537512b79a88fc824'
+EXPECTED_TEST_RUNTIME_TREE='86aaa214741b24678f49866533c044b061320995'
 forbidden_top={'documentation','tests','ROADMAP.md','REPRISE.md','PROMPT_REPRISE.md','PROJECT_STATE.md','CHECKPOINT_REPORT.md','CHECKPOINT_STATE.json'}
 found=sorted(forbidden_top & {p.name for p in REPO.iterdir()}); assert not found,found
 required=['index.html','app.js','build-info.json','game-manifest.js','sw.js']; missing=[x for x in required if not(REPO/x).is_file()]; assert not missing,missing
@@ -16,8 +16,8 @@ assert synthetic == EXPECTED_TEST_RUNTIME_TREE, (synthetic, EXPECTED_TEST_RUNTIM
 assert synthetic, 'runtime tree materialization is empty'
 print(f'public runtime boundary PASS — version {build["version"]}, tracked files {len(tracked)}, runtime tree {synthetic}')
 import hashlib, sys
-meta=Path(__file__).with_name('v321-rel4.json').read_bytes()
-assert hashlib.sha256(meta).hexdigest()=='2db87e77793ffc1e71ace40c8d7c80c0d24f2f86d4f8652080f2847448bfa895'
+meta=Path(__file__).with_name('v321-rel5.json').read_bytes()
+assert hashlib.sha256(meta).hexdigest()=='024301bc56e441160190cd33dfc3ab16b98e47cd7cb85a693d6fc90b1aed1508'
 mapping=json.loads(meta)
 assert mapping['runtimeTree']==synthetic
 root=Path(sys.argv[1]) if len(sys.argv)>1 else REPO
@@ -25,4 +25,4 @@ ignore=set() if len(sys.argv)>1 else excluded|{'.git'}
 entries=[x for x in root.iterdir() if x.name not in ignore]
 assert all(x.is_file() and not x.is_symlink() for x in entries)
 assert {x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in entries}==mapping['files']
-print('Quadlud-test REL4 manifest PASS',len(entries))
+print('Quadlud-test REL5 manifest PASS',len(entries))

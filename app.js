@@ -264,7 +264,7 @@ function createReader(owner){
   const givens=root.state.flat().flatMap((value,i)=>value===-1?[]:[i]);
   check(equal(givens,[...work.givens].sort((a,b)=>a-b)),'givens');
   if(resume)check(resume.binding?.packet,'Missing bookmark identity');
-  const [{load},{present}]=await Promise.all([import('./tango-tutor446.mjs'),import('./tango-frames446.mjs?v=rel4')]);
+  const [{load},{present}]=await Promise.all([import('./tango-tutor446.mjs'),import('./tango-frames446.mjs?v=rel5')]);
   runtime??=await load();
   const run=await runtime.open(c.generationStats.poolEntryId,root,resume?resume.binding?.packet:null);
   return s=>{check(equal(root,identity(s.work)),'changed root');prepared.set(s,{run,present})}
@@ -1858,6 +1858,7 @@ function renderWalkthrough(options={}){
   a11ySyncWalkthroughBoard();
   if(s.privatePlan){
    paintTrial();
+   fitTutorLabels(app.querySelector('.walkthrough-board'));
    const label=app.querySelector('.walkthrough-head p');
    if(label)label.textContent+=' · '+current.generationStats.poolEntryId.split('-')[1];
   }
@@ -2321,7 +2322,7 @@ function finish(t,outcome='solved'){
   let snapshot=current?{...current}:null;clearSaved();renderTimer(true);status(`${t} — ${fmt(elapsedBase)}`,true);updatePauseButton();
   if(outcome==='solved'&&snapshot){AudioEvents.emit('VICTORY');victoryAnimationFrame=requestAnimationFrame(()=>{victoryAnimationFrame=null;celebrateBoard(snapshot.game);victoryOverlayTimer=setTimeout(()=>{victoryOverlayTimer=null;victoryOverlay(snapshot,total)},2100)})}
 }
-WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel4').catch(()=>{}));
+WebPlatform.lifecycle.onVisibilityChange(()=>{diagnosticRecord('lifecycle.visibility',{hidden:WebPlatform.lifecycle.isHidden()});if(WebPlatform.lifecycle.isHidden()&&current&&!current.completed)saveCurrent()});WebPlatform.lifecycle.onPageHide(()=>{if(current&&!current.completed)saveCurrent()});Diagnostic.attachGlobalErrors(window,()=>({reasoningView:diagnosticView(current)}));window.addEventListener('resize',()=>diagnosticRecord('viewport.resize',{viewport:{width:Math.max(0,Number(innerWidth)||0),height:Math.max(0,Number(innerHeight)||0)},dpr:Math.max(0,Number(devicePixelRatio)||1)}));window.addEventListener('orientationchange',()=>diagnosticRecord('viewport.orientation',{orientation:diagnosticOrientation()}));if(WebPlatform.serviceWorker.supported())WebPlatform.lifecycle.onLoad(()=>WebPlatform.serviceWorker.register('./sw.js?v=3.2.1-446-rel5').catch(()=>{}));
 discardLegacyPersistence();AudioEvents.sync();applyPrefs();document.addEventListener('pointerdown',()=>AudioEvents.unlock(),{once:true,capture:true});document.addEventListener('keydown',()=>AudioEvents.unlock(),{once:true,capture:true});try{window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(prefs().theme==='auto')applyPrefs()})}catch(_){}initialView();
 
 
@@ -2358,6 +2359,64 @@ function normalLaunchCandidate(game,diff,day=localDay(),id=null){
     if(seen.has(identity))continue;rememberGeneratedCandidateThisSession(game,next,day);return next
   }
   throw new Error(lang()==='fr'?'Aucune nouvelle grille Couronnes conforme au profil logique n’a pu être générée.':'No fresh Crowns grid matching the logical profile could be generated.')
+}
+
+// Relation circles straddle two cells. Reserve their actual bounds on
+// either side of the border without moving an edge or shrinking a label.
+function fitTutorLabels(board){
+ if(!board?.dataset.trialPaint)return;
+ const all=s=>[...board.querySelectorAll(s)];
+ const labels=all('.proof-link,.trial-counter,.proof-sequence,.trial-mark,.walkthrough-chain-badge');
+ if(!labels.length)return;
+ const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+ function layout(){
+  if(!board.isConnected)return;
+  for(const el of labels)el.style.removeProperty('translate');
+  const edges=all('.relation,.deduced-link').map(e=>e.getBoundingClientRect());
+  const offsets=[];
+  for(const cell of new Set(labels.map(el=>el.parentElement))){
+   const c=cell.getBoundingClientRect(),items=labels.filter(el=>el.parentElement===cell);
+   const rects=items.map(el=>el.getBoundingClientRect());
+   const blocked=edges.filter(r=>overlaps(c,r));
+   if(!blocked.some(r=>rects.some(t=>overlaps(r,t))))continue;
+   const x=c.left+c.width/2,y=c.top+c.height/2;
+   const symbol=cell.querySelector('.tango-symbol,.trial-piece');
+   if(symbol)blocked.push({left:x-5,right:x+5,top:y-5,bottom:y+5});
+   // At most a few corner badges per cell. Prefer the original corner,
+   // then the closest free position. Resolve competing corners together.
+   function place(i,gap=1){
+    if(i===items.length)return true;
+    const a=rects[i],choices=[];
+    const xs=[a.left,c.left+1,c.right-a.width-1],ys=[a.top,c.top+1,c.bottom-a.height-1];
+    for(const r of blocked){
+     xs.push(r.right+gap,r.left-a.width-gap);ys.push(r.bottom+gap,r.top-a.height-gap);
+    }
+    for(const left of xs)for(const top of ys){
+     const right=left+a.width,bottom=top+a.height;
+     if(left<c.left||right>c.right||top<c.top||bottom>c.bottom)continue;
+     if(blocked.some(r=>overlaps(r,{left,top,right,bottom})))continue;
+     const dx=left-a.left,dy=top-a.top;
+     choices.push({left,top,right,bottom,dx,dy,cost:dx*dx+dy*dy});
+    }
+    for(const r of choices.sort((a,b)=>a.cost-b.cost)){
+     blocked.push(r);
+     if(place(i+1,gap)){offsets.push([items[i],r]);return true}
+     blocked.pop();
+    }
+    return false;
+   }
+   // A trial digit between three circles may only fit beside the centre.
+   // Reserve the centre point even in that case. Never resize the glyphs.
+   if(!place(0)){
+    if(symbol)blocked.pop();
+    if(symbol)blocked.push({left:x,right:x,top:y,bottom:y});
+    place(0,0.25);
+   }
+  }
+  for(const [el,r] of offsets)el.style.translate=r.dx+'px '+r.dy+'px';
+ }
+ layout();
+ new ResizeObserver(layout).observe(board);
 }
 
 function paintTrial(){
@@ -2408,6 +2467,48 @@ function paintTrial(){
    move.setAttribute('aria-label',move.getAttribute('aria-label')+(en?' · move being explained':' · coup expliqué'));
   }
  if(f.pedagogyStageKind==='close')return;
+ // Background links share the existing chip style but never own the focus
+ // outline. A new proof on this cell always takes precedence.
+ function context(){
+  if(!f.contextLinks?.length)return;
+  const name=([r,c])=>String.fromCharCode(65+r)+(c+1);
+  const links=[...f.contextLinks].sort((a,b)=>Number(b.usedHere)-Number(a.usedHere)||b.from-a.from);
+  const spare=[],placed=new Map();
+  // Give each remembered relation a free end before mirroring any.
+  // Keep a dense graph legible by grouping overflow under the explanation.
+  function place(link){
+   const {a,b,parity,conditional}=link;
+   for(const [here,other] of [[a,b],[b,a]]){
+    const c=cells[at(here)];
+    if(placed.size>=6||placed.has(c)||c.querySelector('.proof-link')||(active&&at(here)===at(f.proofMove)))continue;
+    placed.set(c,{label:(parity?'≠':'=')+name(other),conditional});
+    return true;
+   }
+   return false;
+  }
+  for(const link of links)if(!place(link))spare.push(link);
+  if(links.length<=3)for(const link of links)place(link);
+  for(const [c,{label,conditional}] of placed){
+   const kind=conditional?(en?'under the assumption':'sous hypothèse'):(en?'established':'établi');
+   c.setAttribute('aria-label',(c.getAttribute('aria-label')||c.dataset.coordinate)+' · '+kind+' '+label);
+   const chip=document.createElement('span');
+   chip.className='proof-link';chip.dataset.contextLink=conditional?'trial':'public';
+   chip.setAttribute('aria-hidden','true');chip.textContent=label;c.append(chip);
+  }
+  for(const conditional of [false,true]){
+   const group=spare.filter(l=>l.conditional===conditional);
+   if(!group.length)continue;
+   const note=document.createElement('div');
+   note.className='proof-memory';note.dataset.scope=conditional?'trial':'public';
+   note.textContent=(conditional?(en?'Under this assumption':'Sous cette hypothèse'):(en?'Established':'Déjà établi'))+' · ';
+   for(const {a,b,parity} of group){
+    const item=document.createElement('span');
+    item.textContent=name(a)+(parity?' ≠ ':' = ')+name(b);note.append(item);
+   }
+   app.querySelector('.walkthrough-explanation').append(note);
+  }
+ }
+ if(!f.relationProof)context();
  if(f.relationProof){
   const r=f.relationProof;
   facts(r.inputs,'context');
@@ -2431,6 +2532,7 @@ function paintTrial(){
     }
    }
   }
+  context();
   if(!active)return;
   board.dataset.proofScope=r.binding.conditional?'conditional':'printed';
  }

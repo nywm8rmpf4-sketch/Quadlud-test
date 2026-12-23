@@ -590,6 +590,43 @@ function explainRelations(body,rows){
  const pair=p=>({a:p.a,b:p.b,parity:parity(p)});
  const fact=(p,fr)=>p.cell?name(p.cell)+' = '+(p.value?(fr?'soleil':'sun'):(fr?'lune':'moon')):edge(p);
  const unit=(e,fr)=>e.family==='row'?(fr?'Ligne ':'Row ')+String.fromCharCode(65+e.id):(fr?'Colonne ':'Column ')+(e.id+1);
+ // References are local to this verified certificate. Bind by producer AND
+ // endpoints/parity, never by a shared coordinate or a remembered screen.
+ const sources=new Map(),reads=new Map(),paths=new Map();
+ const sourceId=(key,p)=>key+':'+tag(p);
+ function provide(row,key,ps){
+  for(const p of ps)sources.set(sourceId(key,p),row);
+ }
+ function consume(row,refs){
+  for(const ref of refs)if(ref){
+   const {p,source}=ref;
+   check(source&&row,'unshown relation');
+   if(!reads.has(source))reads.set(source,new Map());
+   const outputs=reads.get(source);
+   if(!outputs.has(tag(p)))outputs.set(tag(p),{p:pair(p),consumers:new Set()});
+   outputs.get(tag(p)).consumers.add(row);
+  }
+ }
+ function fromHop(h){
+  if(!h.explicit)return {p:h,source:sources.get(sourceId(h.key,h))};
+ }
+ function retain(ordered){
+  for(const [source,outputs] of reads){
+   const start=ordered.indexOf(source);
+   const conditional=!!(source.cause||source.relationProof.binding?.conditional);
+   for(const {p,consumers} of outputs.values()){
+    const uses=[...consumers].map(r=>ordered.indexOf(r));
+    const end=Math.max(...uses);
+    check(start>=0&&Math.min(...uses)>start,'relation lifetime');
+    for(let i=start+1;i<=end;i++){
+     const frame=ordered[i];
+     check(frame.scopeState!=='closed'&&(!conditional||frame.scopeState==='active'),'relation scope');
+     (frame.contextLinks??=[]).push({...clone(p),conditional,from:start,through:end,usedHere:consumers.has(frame)});
+    }
+   }
+  }
+  return ordered.map(row=>row.relationProof?clone(row):row);
+ }
  function link(n,j,trial=null){
   const p=premises(n)[j];
   if(p.kind==='VALUE'){
@@ -617,8 +654,9 @@ function explainRelations(body,rows){
    path.push({a:at,b:to,parity:h.parity});at=to;xor^=h.parity;
   }
   check(path.length&&equal(at,p.b)&&xor===parity(p),'wrong composition');
-  if(path.length<2||(!trial&&done.has('path:'+tag(p))))return;
-  if(!trial)done.add('path:'+tag(p));
+  if(path.length===1)return fromHop(hops[0]);
+  if(!trial&&paths.has(tag(p)))return {p,source:paths.get(tag(p))};
+
   const flips=path.reduce((a,v)=>a+v.parity,0);
   add('composition',path,p,null,fr=>{
    const why=fr?(xor?'On change de symbole un nombre impair de fois':'On change de symbole un nombre pair de fois'):
@@ -628,13 +666,16 @@ function explainRelations(body,rows){
    const prefix=!trial?'':trial.mixed?(fr?'Sous cette hypothèse · ':'Under this assumption · '):(fr?'Liens imprimés · ':'Printed links · ');
    return prefix+path.map(edge).join(', ')+'. '+why+' ('+flips+'), '+(fr?'donc ':'so ')+effect+'. '+edge(p)+'.';
   });
+  const row=steps.at(-1);
+  consume(row,hops.map(fromHop));
   if(trial){
-   const row=steps.pop();
+   steps.pop();
    row.scopeState='active';
    row.projection=clone(first.projection);
    row.relationProof.binding={consumer:trial.key,reference:j,origins:hops.map(h=>h.key),conditional:trial.mixed};
    trial.before.push(row);
-  }
+  }else paths.set(tag(p),row);
+  return {p,source:row};
  }
  function add(rule,ps,h,details,caption){
   steps.push({certificate:first.certificate,scopeState:'public',pedagogyStageKind:'reasoning',
@@ -656,7 +697,7 @@ function explainRelations(body,rows){
   const id=key+':'+(triple?'pair':tag(h));
   if(done.has(id))return;
   const ps=premises(n),e=producerDetails(n,h,key,ps);
-  ps.forEach((_,j)=>link(n,j));
+  const inputs=ps.map((_,j)=>link(n,j));
   done.add(id);
   const domain=n.rule==='LINE_DOMAIN_SUPPORT';
   if(triple)check(e.target&&n.conclusions.length===2&&n.conclusions.every(o=>o.type==='RELATION'&&o.parity===1),'triple outputs');
@@ -685,6 +726,8 @@ function explainRelations(body,rows){
    return prefix+(fr?'Avec trois soleils, trois lunes et aucun triple, toutes les possibilités ci-dessous donnent ':'With three suns, three moons and no triples, every pattern below gives ')+result;
   });
   if(triple)steps.at(-1).relationProof.outputs=n.conclusions.map(pair);
+  provide(steps.at(-1),key,triple?n.conclusions:[h]);
+  consume(steps.at(-1),inputs);
  }
  if(scoped){
   // Only follow reads of the selected inner causes. Mixed paths become valid
@@ -693,7 +736,8 @@ function explainRelations(body,rows){
   const insertions=new Map(),seen=new Set();
   for(const key of body.causes.order){
    const n=g.nodes[key];
-   n.refs.forEach(({claim,ref},j)=>{
+   const row=rows.find(r=>r.cause?.key===key);
+   const inputs=n.refs.map(({claim,ref},j)=>{
     if(claim.kind!=='RELATION')return;
     const path=g.captures[ref].path.map(k=>g.facts[k]);
     const mixed=path.some(h=>nodes[h.origin]?.phase==='assumed');
@@ -701,24 +745,30 @@ function explainRelations(body,rows){
     // A relation claim may have hypothesis=false even for a mixed path.
     // Check each producer in the selected causal order, not the claim flag.
     if(mixed||printed){
-     if(path.length===1)return;
+     if(path.length===1)return fromHop({...path[0].f,key:path[0].origin});
      if(!insertions.has(key))insertions.set(key,[]);
-     link(n,j,{seen,key,mixed,before:insertions.get(key)});
-    }else link(n,j);
+     return link(n,j,{seen,key,mixed,before:insertions.get(key)});
+    }else return link(n,j);
    });
+   consume(row,inputs);
+   provide(row,key,n.conclusions.filter(c=>c.type==='RELATION'));
    seen.add(key);
   }
   // An exclusion may read a public relation directly, without an inner
   // propagation. Keep its exact endpoints, parity and originating node.
   const cell=i=>[Math.floor(i/6),i%6];
-  for(const row of body.causes.witness.checks||[]){
+  const patterns=rows.filter(r=>r.pedagogyStageKind==='pattern');
+  for(const [i,row] of (body.causes.witness.checks||[]).entries()){
    const events=(row.localCase?.events||[]).map(e=>({key:e.source,a:e.a,b:e.c,xor:e.b}));
    for(const x of [...(row.conflicts||[]),...events]){
-    if(!required.has(x.key))continue;
+    if(!required.has(x.key)&&!seen.has(x.key))continue;
     const h={a:cell(x.a),b:cell(x.b),parity:x.xor};
     const producer=nodes[x.key];
-    check(producer.phase==='before'&&producer.conclusions.some(c=>c.type==='RELATION'&&tag(c)===tag(h)),'exclusion link');
-    prove(producer,h,x.key);
+    check(producer.phase===(required.has(x.key)?'before':'assumed')&&
+     producer.conclusions.some(c=>c.type==='RELATION'&&tag(c)===tag(h)),'exclusion link');
+    if(required.has(x.key))prove(producer,h,x.key);
+    check(patterns[i]?.trialWord===row.word,'wrong exclusion');
+    consume(patterns[i],[fromHop({...h,key:x.key})]);
    }
   }
   check([...required].every(key=>used.has(key)),'missing public support');
@@ -733,18 +783,18 @@ function explainRelations(body,rows){
   for(const row of rows)row.relationSummary=true;
   const ordered=rows.flatMap(row=>[...(insertions.get(row.cause?.key)||[]),row]);
   check(ordered.length===rows.length+[...insertions.values()].reduce((sum,v)=>sum+v.length,0),'missing consumer');
-  return [...steps.map(step=>clone(step)),...ordered];
+  return retain([...steps,...ordered]);
  }
  const ps=premises(leaf);
  // Propagation along printed edges already spells out every hop.
  if(!ps.some(p=>p.kind==='RELATION'&&!p.explicit&&
    (leaf.rule!=='RELATION_PROPAGATION'||p.dependencies?.length)))return rows;
- ps.forEach((_,j)=>link(leaf,j));
+ consume(first,ps.map((_,j)=>link(leaf,j)));
  if(!steps.length)return rows;
  const e=leaf.explanationData||leaf.details;
  first.relationSummary=true;
  first.grounds=ps.map(p=>p.cell?{cell:p.cell}:pair(p));
  if(leaf.rule==='LINE_DOMAIN_SUPPORT')first.domainView={family:e.family,id:e.id,domains:e.domains};
  for(const step of steps)step.proofMove=first.target;
- return [...steps.map(step=>clone(step)),first];
+ return retain([...steps,first]);
 }

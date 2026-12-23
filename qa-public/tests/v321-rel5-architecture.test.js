@@ -10,8 +10,8 @@ for(const file of uiUx){const src=fs.readFileSync(path.join(ROOT,file),'utf8');f
 const serializer=fs.readFileSync(path.join(ROOT,'data-serialization.js'),'utf8');for(const token of forbiddenPlatform)assert(!serializer.includes(token),`serializer platform/network leak: ${token}`);
 const D=require(path.join(ROOT,'data-serialization.js'));assert.strictEqual(D.EXPORT_SCHEMA,2);assert.deepStrictEqual(D.IMPORT_POLICY,{mode:'replace',merge:false});
 const build=JSON.parse(fs.readFileSync(path.join(ROOT,'build-info.json'),'utf8')),manifest=JSON.parse(fs.readFileSync(path.join(ROOT,'manifest.webmanifest'),'utf8')),index=fs.readFileSync(path.join(ROOT,'index.html'),'utf8'),sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8');
-assert.strictEqual(build.version,'3.2.1');assert.strictEqual(build.candidate,'REL4');assert.strictEqual(build.channel,'Quadlud-test');assert.strictEqual(manifest.version,'3.2.1');
+assert.strictEqual(build.version,'3.2.1');assert.strictEqual(build.candidate,'REL5');assert.strictEqual(build.channel,'Quadlud-test');assert.strictEqual(manifest.version,'3.2.1');
 assert.strictEqual(index.split('id="testBuildId"').length,2);
-assert(index.includes('<small id="testBuildId">3.2.1 · REL4 · candidate</small>'));
-assert(sw.includes("const CACHE='quadlud-v3.2.1-test-rel4'"));
-console.log('3.2.1 REL4 architecture PASS (Quadlud-test)');
+assert(index.includes('<small id="testBuildId">3.2.1 · REL5 · candidate</small>'));
+assert(sw.includes("const CACHE='quadlud-v3.2.1-test-rel5'"));
+console.log('3.2.1 REL5 architecture PASS (Quadlud-test)');

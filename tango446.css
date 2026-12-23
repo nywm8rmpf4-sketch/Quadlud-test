@@ -69,7 +69,7 @@
 .walkthrough-board .cell[data-proof-move]{position:relative}
 .walkthrough-board .trial-counter{position:absolute;bottom:1px;right:1px;z-index:16;padding:0 3px;background:#612884;color:#fff;border-radius:4px;font:800 11px/13px system-ui;pointer-events:none}
 .walkthrough-board [data-proof-move] .walkthrough-chain-badge{position:absolute!important;top:1px!important;right:1px!important;min-width:13px;height:13px;font-size:10px;padding:0 1px}
-.walkthrough-board[data-proof-scope=conditional] .cell .proof-link,.walkthrough-board[data-proof-scope=conditional] .cell .proof-sequence{background:#612884!important;color:white!important}
+.walkthrough-board[data-proof-scope=conditional] .cell .proof-link:not([data-context-link]),.walkthrough-board[data-proof-scope=conditional] .cell .proof-sequence{background:#612884!important;color:white!important}
 .walkthrough-board .cell[data-trial=assume] .proof-link{left:1px;bottom:1px;transform:none;font-size:9px;padding:0 1px}
 /* Reserve separate corners for path numbers, trial labels and printed links. */
 .walkthrough-board[data-proof-scope] .cell .trial-mark{left:auto;right:1px;top:1px}
@@ -78,8 +78,10 @@
 .walkthrough-board .cell .trial-counter{padding:0 1px;font-size:10px;line-height:12px}
 /* Keep corner labels clear of the printed cross on the lower border. */
 .walkthrough-board[data-proof-scope] .cell:has(>.relation.d) .proof-link,
+.walkthrough-board .cell:has(>.relation.d) .proof-link[data-context-link],
 .walkthrough-board[data-proof-scope] .cell:has(>.relation.d) .trial-counter{bottom:4px;padding:0;line-height:11px;letter-spacing:-.3px;transform:scaleX(.84)}
-.walkthrough-board[data-proof-scope] .cell:has(>.relation.d) .proof-link{left:0;transform-origin:left bottom}
+.walkthrough-board[data-proof-scope] .cell:has(>.relation.d) .proof-link,
+.walkthrough-board .cell:has(>.relation.d) .proof-link[data-context-link]{left:0;transform-origin:left bottom}
 .walkthrough-board[data-proof-scope] .cell:has(>.relation.d) .trial-counter{right:0;transform-origin:right bottom}
 
 /* Keep header, steps and proof in one rail opposite the coordinate board. */
@@ -105,3 +107,13 @@ body:has(#tboard) #toast{white-space:normal;overflow-wrap:anywhere;text-align:ce
 
 /* Keep the restore notification clear of the restart actions. */
 body:has(#modal.tutor-restart) #toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
+
+.walkthrough-board .cell:has(>[data-context-link]){position:relative}
+.walkthrough-board .cell [data-context-link]{font-weight:600}
+.walkthrough-board .cell [data-context-link=trial]{background:#612884!important;color:white!important}
+
+.walkthrough-explanation .proof-memory{font:600 13px/1.5 system-ui;color:#115b4b}
+.walkthrough-explanation .proof-memory span{white-space:nowrap;display:inline-block;margin-inline-end:.75em}
+.walkthrough-explanation .proof-memory[data-scope=trial]{color:#612884}
+:root[data-theme=dark] .walkthrough-explanation .proof-memory{color:#a4efda}
+:root[data-theme=dark] .walkthrough-explanation .proof-memory[data-scope=trial]{color:#e4c5ff}
