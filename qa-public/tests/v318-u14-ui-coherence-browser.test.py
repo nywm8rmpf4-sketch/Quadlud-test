@@ -46,12 +46,7 @@ def action_state(page):
 
 def assert_action_parity(page,game,reference=None):
     state=action_state(page)
-    if game=='tango':
-        assert state['ids']==CANONICAL+['directSunBtn'],state
-        assert state['texts'][-1]=='☀ Soleil',state
-        assert page.locator('#directSunBtn').get_attribute('aria-controls')=='tboard'
-        assert page.locator('#directSunBtn').get_attribute('aria-pressed')=='false'
-        state={**state,'ids':state['ids'][:-1],'texts':state['texts'][:-1]}
+    assert page.locator('#directSunBtn').count()==0
     assert state['ids']==CANONICAL,(game,state)
     assert state['scrollWidth']<=state['innerWidth']+1,(game,state)
     if reference is not None: assert state['texts']==reference,(game,state['texts'],reference)
@@ -88,7 +83,7 @@ with sync_playwright() as p:
             if reference is None: reference=state['texts']
             if name=='phone-portrait':
                 r=state['rects']
-                row1=[r[x] for x in CANONICAL[:4]];row2=[r[x] for x in CANONICAL[4:]+(['directSunBtn'] if game=='tango' else [])]
+                row1=[r[x] for x in CANONICAL[:4]];row2=[r[x] for x in CANONICAL[4:]]
                 assert max(abs(x['t']-row1[0]['t']) for x in row1)<=2,(game,r)
                 assert max(abs(x['t']-row2[0]['t']) for x in row2)<=2,(game,r)
                 assert row2[0]['t']>=max(x['b'] for x in row1)-1,(game,r)
